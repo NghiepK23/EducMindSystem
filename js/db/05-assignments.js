@@ -17,6 +17,17 @@ function dbAssignmentWindow(a) {
   return 'CLOSED';
 }
 const dbDueText = (a) => 'Hạn nộp ' + dbDateTime(a.due_at) + (a.allow_late && a.late_close_at ? ' · nhận bài muộn đến ' + dbDateTime(a.late_close_at) : '');
+function dbAssignmentLockedLesson(d, a) {
+  if (!d.sequentialUnlock) return null;
+  const lessonIds = new Set(a.lesson_id ? [a.lesson_id] : []);
+  if (!a.lesson_id) {
+    const objectiveIds = new Set(d.links.filter((x) => x.assignment_id === a.id).map((x) => x.objective_id));
+    d.objectives.forEach((o) => {
+      if (objectiveIds.has(o.id)) lessonIds.add(o.lesson_id);
+    });
+  }
+  return [...lessonIds].find((id) => d.lessonLocks[id]) || null;
+}
 let DB_ASSIGNMENT_FLOW = null;
 let DB_ASSIGNMENT_REVIEW = null;
 let DB_ASSIGNMENT_TIMER = null;
@@ -85,6 +96,17 @@ DB_PAGES.assignments = {
     const assignments = [...activeAssignments, ...deletedAssignments];
     const ids = assignments.map((a) => a.id);
     const [links, submissions] = await Promise.all([dbCallIn(EducMindDB.listAssignmentObjectives, ids), dbCallIn(EducMindDB.listSubmissions, ids)]);
+    let sequentialUnlock = false, lessonLocks = {};
+    if (!dbIsTeacher() && DB.course && content.objectives.length) {
+      const [mastery, courses] = await Promise.all([
+        dbCallIn(EducMindDB.listMastery, content.objectives.map((o) => o.id)),
+        DB.classId ? dbCall(EducMindDB.listCourses(DB.classId)) : [],
+      ]);
+      const course = courses.find((x) => x.id === DB.course.id);
+      sequentialUnlock = !!(course && course.sequential_unlock);
+      const masteryByObjective = Object.fromEntries(mastery.map((m) => [m.objective_id, m]));
+      lessonLocks = dbSequentialLessonLocks(content, masteryByObjective, sequentialUnlock);
+    }
     const [criteria, rubricScores, assignmentQuestions, assignmentAnswers] = await Promise.all([
       dbCallIn(EducMindDB.listRubricCriteria, ids),
       dbCallIn(EducMindDB.listRubricScores, submissions.map((s) => s.id)),
@@ -95,8 +117,15 @@ DB_PAGES.assignments = {
     const questions = dbIsTeacher() && DB.course ? await dbCall(EducMindDB.listQuestions(DB.course.id)) : [];
     const qlinks = dbIsTeacher() ? await dbCallIn(EducMindDB.listQuestionObjectives, questions.map((q) => q.id)) : [];
     const assignmentQuestionDetails = dbIsTeacher() && DB.course ? await dbCall(EducMindDB.listAssignmentQuestionDetails(DB.course.id)) : [];
-    const studentQuestions = !dbIsTeacher() && DB.arg.id ? await dbCall(EducMindDB.getAssignmentQuestions(DB.arg.id)) : [];
-    return { ...content, assignments, links, submissions, criteria, rubricScores, assignmentQuestions, assignmentAnswers, questions, qlinks, assignmentQuestionDetails, studentQuestions, ...roster };  },
+    const access = { ...content, links, sequentialUnlock, lessonLocks };
+    const detailAssignment = assignments.find((a) => a.id === DB.arg.id);
+    const hasExistingSubmission = submissions.some((s) => s.assignment_id === DB.arg.id);
+    const studentQuestions = !dbIsTeacher() && detailAssignment
+      && (!dbAssignmentLockedLesson(access, detailAssignment) || hasExistingSubmission)
+      ? await dbCall(EducMindDB.getAssignmentQuestions(DB.arg.id))
+      : [];
+    return { ...access, assignments, submissions, criteria, rubricScores, assignmentQuestions, assignmentAnswers, questions, qlinks, assignmentQuestionDetails, studentQuestions, ...roster };
+  },
   view(d) {
     const T = dbIsTeacher();
     if (T && DB.arg.edit) return dbAssignmentForm(d, DB.arg.edit === 'new' ? null : d.assignments.find((a) => a.id === DB.arg.edit));
@@ -805,19 +834,26 @@ function dbSubmissionPill(a, s) {
 function dbAssignmentStudentList(d) {
   const mine = Object.fromEntries(d.submissions.map((s) => [s.assignment_id, s]));
   const liveAssignments = d.assignments.filter((a) => !a.deleted_at);
-  const todo = liveAssignments.filter((a) => !mine[a.id] && dbAssignmentWindow(a) !== 'CLOSED');
-  const card = (a) => `<article class="db-task">
-      <div class="row between"><div><button type="button" class="db-link db-task-title" data-act="go" data-page="assignments" data-id="${h(a.id)}">${h(a.title)}</button>
+  const lockedTodo = liveAssignments.filter((a) => !mine[a.id] && dbAssignmentWindow(a) !== 'CLOSED' && dbAssignmentLockedLesson(d, a));
+  const todo = liveAssignments.filter((a) => !mine[a.id] && dbAssignmentWindow(a) !== 'CLOSED' && !dbAssignmentLockedLesson(d, a));
+  const card = (a) => {
+    const lockedLessonId = !mine[a.id] && dbAssignmentLockedLesson(d, a);
+    const lockedLesson = lockedLessonId && d.lessons.find((l) => l.id === lockedLessonId);
+    return `<article class="db-task${lockedLessonId ? ' is-locked' : ''}">
+      <div class="row between"><div>${lockedLessonId
+        ? `<span class="db-link db-task-title">${h(a.title)}</span>`
+        : `<button type="button" class="db-link db-task-title" data-act="go" data-page="assignments" data-id="${h(a.id)}">${h(a.title)}</button>`}
         <div class="db-work-meta">
           <span><small>Bài học</small><b>${h(dbLessonTitle(d, a.lesson_id) || 'Chưa gắn bài học')}</b></span>
           <span><small>Thời hạn</small><b>${dbDueText(a)}</b></span>
           <span><small>Điểm tối đa</small><b>${dbNum(a.max_score)} điểm</b></span>
-        </div></div>
-      <div class="row">${dbSubmissionPill(a, mine[a.id])}${dbBtn(mine[a.id] ? 'Xem bài' : 'Làm bài', 'go', { page: 'assignments', id: a.id }, mine[a.id] ? 'light' : '')}</div></div>
+        </div>${lockedLessonId ? `<p class="notice">${ic('lock', 16)} Bài tập đang khóa. Hãy nắm vững (≥ 0,8) mọi mục tiêu của các bài học trước${lockedLesson ? ' — bài học liên quan: “' + h(lockedLesson.title) + '”' : ''}.</p>` : ''}</div>
+      <div class="row">${lockedLessonId ? dbPill('Chưa mở', 'need') : `${dbSubmissionPill(a, mine[a.id])}${dbBtn(mine[a.id] ? 'Xem bài' : 'Làm bài', 'go', { page: 'assignments', id: a.id }, mine[a.id] ? 'light' : '')}`}</div></div>
     </article>`;
+  };
   return `<section class="panel" aria-labelledby="db-h-sa">
     <h2 id="db-h-sa">Bài tập được giao</h2>
-    <p class="lead">${liveAssignments.length} bài tập · ${todo.length} bài cần nộp</p>
+    <p class="lead">${liveAssignments.length} bài tập · ${todo.length} bài có thể nộp${lockedTodo.length ? ' · ' + lockedTodo.length + ' bài đang khóa theo lộ trình' : ''}</p>
     ${liveAssignments.length ? liveAssignments.map(card).join('') : dbEmpty('Chưa có bài tập nào được giao.')}
   </section>`;
 }
@@ -1115,7 +1151,14 @@ function dbAssignmentAnswerBlank(value) {
 function dbAssignmentStudentDetail(d, a) {
   const s = d.submissions.find((x) => x.assignment_id === a.id), w = dbAssignmentWindow(a), graded = s && s.score != null;
   const deleted = !!a.deleted_at;
+  const lockedLessonId = !s && dbAssignmentLockedLesson(d, a);
+  if (lockedLessonId) {
+    const lockedLesson = d.lessons.find((l) => l.id === lockedLessonId);
+    return `<section class="panel"><div class="row between"><div><h2>${h(a.title)}</h2><p class="lead">${dbPill('Chưa mở', 'need')}</p></div>${dbBtn('Về danh sách bài tập', 'go', { page: 'assignments' }, 'light')}</div><div class="notice">${ic('lock', 16)} Bài tập đang khóa. Hãy nắm vững (≥ 0,8) mọi mục tiêu của các bài học trước${lockedLesson ? ' — bài học liên quan: “' + h(lockedLesson.title) + '”' : ''}.</div></section>`;
+  }
+  const lockedExistingWork = !!s && !!dbAssignmentLockedLesson(d, a);
   const deleteBtn = s && !graded && w !== 'CLOSED'
+    && !lockedExistingWork
     ? dbBtn('Xóa bài nộp', 'deleteUngradedSubmission', { id: s.id }, 'light danger-soft')
     : '';
   const questions = d.studentQuestions || [];
@@ -1123,7 +1166,7 @@ function dbAssignmentStudentDetail(d, a) {
   if (DB_ASSIGNMENT_REVIEW && DB_ASSIGNMENT_REVIEW.assignmentId !== a.id) DB_ASSIGNMENT_REVIEW = null;
   if ((graded || w === 'CLOSED') && !DB_ASSIGNMENT_REVIEW) DB_ASSIGNMENT_REVIEW = { assignmentId: a.id, index: 0 };
   if (DB_ASSIGNMENT_REVIEW && questions.length) DB_ASSIGNMENT_REVIEW.index = Math.max(0, Math.min(questions.length - 1, Number.isInteger(DB_ASSIGNMENT_REVIEW.index) ? DB_ASSIGNMENT_REVIEW.index : 0));
-  const canChooseGame = !dbIsTeacher() && !deleted && !graded && w !== 'CLOSED' && questions.length > 0;
+  const canChooseGame = !dbIsTeacher() && !deleted && !graded && w !== 'CLOSED' && !lockedExistingWork && questions.length > 0;
   if (canChooseGame && !DB_ASSIGNMENT_FLOW) {
     DB_ASSIGNMENT_FLOW = { assignmentId: a.id, mode: 'RACE', started: false, index: 0 };
   }
@@ -1147,6 +1190,7 @@ function dbAssignmentStudentDetail(d, a) {
   if (deleted) form = `<div class="notice">${ic('info', 16)}<div>Bài tập đã bị giáo viên xóa mềm. Kết quả đã ghi vẫn được xem ở đây nhưng không thể nộp hoặc sửa.</div></div>`;
   else if (graded) form = `<div class="notice">${ic('info', 16)}<div>Bài đã được chấm nên không sửa được nữa.</div></div>`;
   else if (w === 'CLOSED') form = `<div class="notice">${ic('info', 16)}<div>${s ? 'Đã hết hạn nên không sửa được bài nộp.' : 'Đã hết hạn nộp bài.'}</div></div>`;
+  else if (lockedExistingWork) form = `<div class="notice">${ic('lock', 16)}<div>Bài học đã bị khóa theo lộ trình. Em có thể xem bài đã nộp nhưng không thể chỉnh sửa hoặc nộp lại.</div></div>`;
   else if (!questions.length) form = `<div class="notice">${ic('info', 16)}<div>Bài tập chưa có câu hỏi để làm. Vui lòng liên hệ giáo viên.</div></div>`;
   else if (justSubmitted) form = dbAssignmentStudentQuestions(d, s, false, DB_ASSIGNMENT_REVIEW);
   else form = `<form class="${flow && flow.started ? 'db-assignment-game-form' : ''}" data-game-mode="${h(flow && flow.mode || 'RACE')}" data-act="submitAssignment" data-id="${h(a.id)}" novalidate>
@@ -1154,7 +1198,7 @@ function dbAssignmentStudentDetail(d, a) {
       ${w === 'LATE' ? `<div class="notice">${ic('info', 16)}<div>Đã quá hạn nộp: bài nộp hoặc sửa lúc này được ghi là nộp muộn.</div></div>` : ''}
       ${dbFormError()}
     </form>`;
-  const submittedNotice = justSubmitted ? `<section class="db-assignment-submit-success" role="status"><span aria-hidden="true">✓</span><div><b>Nộp bài thành công!</b><p>Câu trắc nghiệm, đúng/sai, điền khuyết và ghép đôi được tự chấm; câu trả lời ngắn/tự luận sẽ có điểm sau khi giáo viên chấm.</p></div><button type="button" class="btn light" data-act="assignmentEditSubmitted" data-id="${h(a.id)}">Chỉnh sửa / nộp lại</button></section>` : '';
+  const submittedNotice = justSubmitted ? `<section class="db-assignment-submit-success" role="status"><span aria-hidden="true">✓</span><div><b>Nộp bài thành công!</b><p>Câu trắc nghiệm, đúng/sai, điền khuyết và ghép đôi được tự chấm; câu trả lời ngắn/tự luận sẽ có điểm sau khi giáo viên chấm.</p></div>${lockedExistingWork ? '' : `<button type="button" class="btn light" data-act="assignmentEditSubmitted" data-id="${h(a.id)}">Chỉnh sửa / nộp lại</button>`}</section>` : '';
   return `${detailHeader}
   ${graded ? `<section class="panel" aria-labelledby="db-h-res"><h2 id="db-h-res">Kết quả</h2>
       <div class="facts db-key-facts"><div class="db-fact-score"><span>Điểm</span><b>${dbNum(s.score)} / ${dbNum(a.max_score)}</b></div><div class="db-fact-time"><span>Chấm lúc</span><b>${dbDateTime(s.graded_at)}</b></div>${dbRubricResult(d, s)}</div>

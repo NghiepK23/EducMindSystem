@@ -863,6 +863,24 @@ DB_ACT.restoreAllTrash = () => dbRunTrashBulk('restore');
 DB_ACT.deleteAllTrash = () => dbRunTrashBulk('delete');
 
 /* ===== Học sinh: Bài học ===== */
+function dbSequentialLessonLocks(content, mastery, enabled) {
+  const locked = {};
+  if (!enabled) return locked;
+  const lessonsBy = dbGroup(content.lessons, 'topic_id');
+  const objBy = dbGroup(content.objectives, 'lesson_id');
+  let previousLessonsReady = true;
+  content.topics.forEach((topic) => {
+    (lessonsBy[topic.id] || []).forEach((lesson) => {
+      locked[lesson.id] = !previousLessonsReady;
+      const objectives = objBy[lesson.id] || [];
+      const lessonReady = objectives.length === 0 || objectives.every((o) =>
+        Number(((mastery[o.id] || {}).mastery_score) || 0) >= 0.8);
+      previousLessonsReady = previousLessonsReady && lessonReady;
+    });
+  });
+  return locked;
+}
+
 DB_PAGES.lessons = {
   title: 'Bài học',
   sub: 'Các bài học giáo viên đã xuất bản, kèm mức nắm vững của em ở từng mục tiêu.',
@@ -878,18 +896,7 @@ DB_PAGES.lessons = {
     if (!d.topics.length) return `<section class="panel">${dbEmpty('Giáo viên chưa xuất bản bài học nào cho lớp này.')}</section>`;
     const lessonsBy = dbGroup(d.lessons, 'topic_id'), objBy = dbGroup(d.objectives, 'lesson_id');
     const resBy = dbGroup(d.resources || [], 'lesson_id');
-    /* Mở tuần tự: bài học bị khóa cho tới khi mọi mục tiêu của bài liền trước đạt ≥ 0,8.
-       Bài không có mục tiêu thì không chặn bài sau. Thứ tự: theo chủ đề rồi theo bài học (display_order). */
-    const locked = {};
-    if (d.seq) {
-      const flat = d.topics.flatMap((t) => lessonsBy[t.id] || []);
-      let prevOk = true;
-      for (const l of flat) {
-        locked[l.id] = !prevOk;
-        const objs = objBy[l.id] || [];
-        prevOk = objs.length === 0 || objs.every((o) => Number(((d.mastery[o.id] || {}).mastery_score) || 0) >= 0.8);
-      }
-    }
+    const locked = dbSequentialLessonLocks(d, d.mastery, d.seq);
     return d.topics.map((t, i) => {
       const lessons = lessonsBy[t.id] || [];
       return `<details class="topic-folder">
