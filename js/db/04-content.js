@@ -108,7 +108,7 @@ function dbContentRootView(d, lessonsBy, objBy) {
     </div>
     <div class="db-topic-list" data-sort-scope="topics" aria-label="Danh sách chủ đề">${cards || `<div class="folder-empty">Chưa có chủ đề. Tạo chủ đề để bắt đầu xây dựng nội dung.</div>`}</div>
     <details class="db-content-settings"><summary>Cài đặt học tập</summary>
-      <label class="db-check db-seq-toggle"><input type="checkbox" data-change="toggleSequential" ${DB.course && DB.course.sequential_unlock ? 'checked' : ''}> Mở bài học tuần tự: học sinh chỉ mở được bài sau khi nắm vững (≥ 0,8) mọi mục tiêu của bài trước</label>
+      <label class="db-check db-seq-toggle"><input type="checkbox" data-change="toggleSequential" ${DB.course && DB.course.sequential_unlock ? 'checked' : ''}> Mở bài học tuần tự: học sinh chỉ mở được bài sau khi nắm vững (mặc định ≥ 0,8) mọi mục tiêu của bài trước</label>
     </details>
   </section>`;
 }
@@ -863,7 +863,7 @@ DB_ACT.restoreAllTrash = () => dbRunTrashBulk('restore');
 DB_ACT.deleteAllTrash = () => dbRunTrashBulk('delete');
 
 /* ===== Học sinh: Bài học ===== */
-function dbSequentialLessonLocks(content, mastery, enabled) {
+function dbSequentialLessonLocks(content, mastery, enabled, threshold = 0.8) {
   const locked = {};
   if (!enabled) return locked;
   const lessonsBy = dbGroup(content.lessons, 'topic_id');
@@ -874,7 +874,7 @@ function dbSequentialLessonLocks(content, mastery, enabled) {
       locked[lesson.id] = !previousLessonsReady;
       const objectives = objBy[lesson.id] || [];
       const lessonReady = objectives.length === 0 || objectives.every((o) =>
-        Number(((mastery[o.id] || {}).mastery_score) || 0) >= 0.8);
+        Number(((mastery[o.id] || {}).mastery_score) || 0) >= threshold);
       previousLessonsReady = previousLessonsReady && lessonReady;
     });
   });

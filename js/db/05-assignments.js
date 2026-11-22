@@ -17,8 +17,13 @@ function dbAssignmentWindow(a) {
   return 'CLOSED';
 }
 const dbDueText = (a) => 'Hạn nộp ' + dbDateTime(a.due_at) + (a.allow_late && a.late_close_at ? ' · nhận bài muộn đến ' + dbDateTime(a.late_close_at) : '');
+const dbAssignmentUnlockThreshold = (a) => a.unlock_mastery_threshold == null ? 0.8 : Number(a.unlock_mastery_threshold);
 function dbAssignmentLockedLesson(d, a) {
   if (!d.sequentialUnlock) return null;
+  const threshold = dbAssignmentUnlockThreshold(a);
+  const locks = threshold === 0.8
+    ? d.lessonLocks
+    : dbSequentialLessonLocks(d, d.mastery, true, threshold);
   const lessonIds = new Set(a.lesson_id ? [a.lesson_id] : []);
   if (!a.lesson_id) {
     const objectiveIds = new Set(d.links.filter((x) => x.assignment_id === a.id).map((x) => x.objective_id));
@@ -26,7 +31,7 @@ function dbAssignmentLockedLesson(d, a) {
       if (objectiveIds.has(o.id)) lessonIds.add(o.lesson_id);
     });
   }
-  return [...lessonIds].find((id) => d.lessonLocks[id]) || null;
+  return [...lessonIds].find((id) => locks[id]) || null;
 }
 let DB_ASSIGNMENT_FLOW = null;
 let DB_ASSIGNMENT_REVIEW = null;
@@ -96,16 +101,16 @@ DB_PAGES.assignments = {
     const assignments = [...activeAssignments, ...deletedAssignments];
     const ids = assignments.map((a) => a.id);
     const [links, submissions] = await Promise.all([dbCallIn(EducMindDB.listAssignmentObjectives, ids), dbCallIn(EducMindDB.listSubmissions, ids)]);
-    let sequentialUnlock = false, lessonLocks = {};
+    let sequentialUnlock = false, lessonLocks = {}, mastery = {};
     if (!dbIsTeacher() && DB.course && content.objectives.length) {
-      const [mastery, courses] = await Promise.all([
+      const [masteryRows, courses] = await Promise.all([
         dbCallIn(EducMindDB.listMastery, content.objectives.map((o) => o.id)),
         DB.classId ? dbCall(EducMindDB.listCourses(DB.classId)) : [],
       ]);
       const course = courses.find((x) => x.id === DB.course.id);
       sequentialUnlock = !!(course && course.sequential_unlock);
-      const masteryByObjective = Object.fromEntries(mastery.map((m) => [m.objective_id, m]));
-      lessonLocks = dbSequentialLessonLocks(content, masteryByObjective, sequentialUnlock);
+      mastery = Object.fromEntries(masteryRows.map((m) => [m.objective_id, m]));
+      lessonLocks = dbSequentialLessonLocks(content, mastery, sequentialUnlock);
     }
     const [criteria, rubricScores, assignmentQuestions, assignmentAnswers] = await Promise.all([
       dbCallIn(EducMindDB.listRubricCriteria, ids),
@@ -117,7 +122,7 @@ DB_PAGES.assignments = {
     const questions = dbIsTeacher() && DB.course ? await dbCall(EducMindDB.listQuestions(DB.course.id)) : [];
     const qlinks = dbIsTeacher() ? await dbCallIn(EducMindDB.listQuestionObjectives, questions.map((q) => q.id)) : [];
     const assignmentQuestionDetails = dbIsTeacher() && DB.course ? await dbCall(EducMindDB.listAssignmentQuestionDetails(DB.course.id)) : [];
-    const access = { ...content, links, sequentialUnlock, lessonLocks };
+    const access = { ...content, links, sequentialUnlock, lessonLocks, mastery };
     const detailAssignment = assignments.find((a) => a.id === DB.arg.id);
     const hasExistingSubmission = submissions.some((s) => s.assignment_id === DB.arg.id);
     const studentQuestions = !dbIsTeacher() && detailAssignment
@@ -175,6 +180,7 @@ function dbAssignmentCreatePreview(form) {
   const lesson = form.querySelector('#db-af-lesson option:checked')?.textContent || 'Không gắn bài học';
   const due = value('due');
   const max = value('max_score') || '10';
+  const unlockThreshold = value('unlock_mastery_threshold');
   const late = form.querySelector('[name="allow_late"]')?.checked;
   const lateClose = value('late_close');
   const source = form.querySelector('[name="content_source"]:checked')?.value || 'BANK';
@@ -188,6 +194,7 @@ function dbAssignmentCreatePreview(form) {
       <div><span>Tên bài tập</span><b>${h(title)}</b></div><div><span>Bài học</span><b>${h(lesson)}</b></div>
       <div class="db-fact-time"><span>Hạn nộp</span><b>${h(due ? dbDateTime(dbFromLocalInput(due)) : 'Chưa chọn')}</b></div>
       <div class="db-fact-score"><span>Điểm tối đa</span><b>${h(max)} điểm</b></div>
+      <div><span>Ngưỡng mở bài tập</span><b>${h(unlockThreshold ? unlockThreshold + '%' : '80% · mặc định')}</b></div>
     </div>
     <p>${description ? h(description) : '<span class="muted">Chưa có yêu cầu / hướng dẫn riêng.</span>'}</p>
     <p class="muted">${late ? `Cho phép nộp muộn đến ${h(lateClose ? dbDateTime(dbFromLocalInput(lateClose)) : 'chưa chọn thời điểm')}.` : 'Không cho phép nộp muộn.'}</p>
@@ -266,6 +273,7 @@ function dbAssignmentForm(d, a) {
         ${dbField('Hạn nộp', 'db-af-due', dbDatetimeField('db-af-due', 'due', a ? a.due_at : defDue.toISOString(), '', minimum))}
         ${dbField('Điểm tối đa', 'db-af-max', `<input id="db-af-max" name="max_score" type="number" min="0.5" step="0.5" value="${h(a ? a.max_score : 10)}" required>`)}
       </div>
+      ${dbField('Ngưỡng nắm vững để mở bài tập (%)', 'db-af-unlock-threshold', `<input id="db-af-unlock-threshold" name="unlock_mastery_threshold" type="number" min="0" max="100" step="1" value="${a && a.unlock_mastery_threshold != null ? Math.round(Number(a.unlock_mastery_threshold) * 100) : ''}" placeholder="80">`, 'Chỉ áp dụng khi bật mở bài học tuần tự. Để trống dùng ngưỡng 80%; chỉ mở bài tập này, không thay đổi điều kiện mở nội dung bài học.')}
       <div class="db-form-grid db-late-grid">
         <div class="field"><label class="db-check"><input type="checkbox" id="db-af-late" name="allow_late" ${a && a.allow_late ? 'checked' : ''}> Cho phép nộp muộn</label></div>
         ${dbField('Nhận bài muộn đến', 'db-af-lateclose', dbDatetimeField('db-af-lateclose', 'late_close', a ? a.late_close_at : '', '', minimum), 'Chỉ dùng khi cho phép nộp muộn; phải sau hạn nộp.')}
@@ -425,6 +433,15 @@ DB_ACT.saveAssignment = (form) => dbRun(form, async (v) => {
   if (new Date(due) < new Date(dbNow())) throw new Error('Hạn nộp không được ở quá khứ.');
   const max = Number(v.max_score);
   if (!(max > 0)) throw new Error('Điểm tối đa phải lớn hơn 0.');
+  const thresholdText = String(v.unlock_mastery_threshold == null ? '' : v.unlock_mastery_threshold).trim();
+  let unlockMasteryThreshold = null;
+  if (thresholdText) {
+    const thresholdPercent = Number(thresholdText);
+    if (!Number.isInteger(thresholdPercent) || thresholdPercent < 0 || thresholdPercent > 100) {
+      throw new Error('Ngưỡng nắm vững phải là số nguyên từ 0 đến 100 hoặc để trống.');
+    }
+    unlockMasteryThreshold = thresholdPercent / 100;
+  }
   let importDraft = null;
   if (isNewAssignment && source === 'FILE') {
     const file = form.querySelector('#db-af-file')?.files?.[0];
@@ -439,7 +456,7 @@ DB_ACT.saveAssignment = (form) => dbRun(form, async (v) => {
     if (new Date(lateClose) <= new Date(due)) throw new Error('Thời điểm ngừng nhận bài muộn phải sau hạn nộp.');
   }
   const course = await dbEnsureCourse();
-  const row = { title: v.title, description: v.description || '', lesson_id: v.lesson_id || null, due_at: due, allow_late: !!v.allow_late, late_close_at: lateClose, max_score: max };
+  const row = { title: v.title, description: v.description || '', lesson_id: v.lesson_id || null, due_at: due, allow_late: !!v.allow_late, late_close_at: lateClose, max_score: max, unlock_mastery_threshold: unlockMasteryThreshold };
   let a;
   if (id) { a = await dbCall(EducMindDB.updateAssignment(id, { ...row, topic_id: null })); }
   else a = await dbCall(EducMindDB.createAssignment({ ...row, course_id: course.id }));
@@ -839,6 +856,7 @@ function dbAssignmentStudentList(d) {
   const card = (a) => {
     const lockedLessonId = !mine[a.id] && dbAssignmentLockedLesson(d, a);
     const lockedLesson = lockedLessonId && d.lessons.find((l) => l.id === lockedLessonId);
+    const thresholdPercent = Math.round(dbAssignmentUnlockThreshold(a) * 100);
     return `<article class="db-task${lockedLessonId ? ' is-locked' : ''}">
       <div class="row between"><div>${lockedLessonId
         ? `<span class="db-link db-task-title">${h(a.title)}</span>`
@@ -847,7 +865,7 @@ function dbAssignmentStudentList(d) {
           <span><small>Bài học</small><b>${h(dbLessonTitle(d, a.lesson_id) || 'Chưa gắn bài học')}</b></span>
           <span><small>Thời hạn</small><b>${dbDueText(a)}</b></span>
           <span><small>Điểm tối đa</small><b>${dbNum(a.max_score)} điểm</b></span>
-        </div>${lockedLessonId ? `<p class="notice">${ic('lock', 16)} Bài tập đang khóa. Hãy nắm vững (≥ 0,8) mọi mục tiêu của các bài học trước${lockedLesson ? ' — bài học liên quan: “' + h(lockedLesson.title) + '”' : ''}.</p>` : ''}</div>
+        </div>${lockedLessonId ? `<p class="notice">${ic('lock', 16)} Bài tập đang khóa. Hãy nắm vững (≥ ${thresholdPercent}%) mọi mục tiêu của các bài học trước${lockedLesson ? ' — bài học liên quan: “' + h(lockedLesson.title) + '”' : ''}.</p>` : ''}</div>
       <div class="row">${lockedLessonId ? dbPill('Chưa mở', 'need') : `${dbSubmissionPill(a, mine[a.id])}${dbBtn(mine[a.id] ? 'Xem bài' : 'Làm bài', 'go', { page: 'assignments', id: a.id }, mine[a.id] ? 'light' : '')}`}</div></div>
     </article>`;
   };
@@ -1154,7 +1172,8 @@ function dbAssignmentStudentDetail(d, a) {
   const lockedLessonId = !s && dbAssignmentLockedLesson(d, a);
   if (lockedLessonId) {
     const lockedLesson = d.lessons.find((l) => l.id === lockedLessonId);
-    return `<section class="panel"><div class="row between"><div><h2>${h(a.title)}</h2><p class="lead">${dbPill('Chưa mở', 'need')}</p></div>${dbBtn('Về danh sách bài tập', 'go', { page: 'assignments' }, 'light')}</div><div class="notice">${ic('lock', 16)} Bài tập đang khóa. Hãy nắm vững (≥ 0,8) mọi mục tiêu của các bài học trước${lockedLesson ? ' — bài học liên quan: “' + h(lockedLesson.title) + '”' : ''}.</div></section>`;
+    const thresholdPercent = Math.round(dbAssignmentUnlockThreshold(a) * 100);
+    return `<section class="panel"><div class="row between"><div><h2>${h(a.title)}</h2><p class="lead">${dbPill('Chưa mở', 'need')}</p></div>${dbBtn('Về danh sách bài tập', 'go', { page: 'assignments' }, 'light')}</div><div class="notice">${ic('lock', 16)} Bài tập đang khóa. Hãy nắm vững (≥ ${thresholdPercent}%) mọi mục tiêu của các bài học trước${lockedLesson ? ' — bài học liên quan: “' + h(lockedLesson.title) + '”' : ''}.</div></section>`;
   }
   const lockedExistingWork = !!s && !!dbAssignmentLockedLesson(d, a);
   const deleteBtn = s && !graded && w !== 'CLOSED'

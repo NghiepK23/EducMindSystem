@@ -117,7 +117,7 @@ const EducMindDB=(()=>{
     submissionFileUrl:(path,name)=>supabaseClient.storage.from('educmind-submissions').createSignedUrl(path,3600,name?{download:name}:undefined),
 
     /* ----- Bài tập và bài nộp ----- */
-    listAssignments:(courseId)=>from('assignments').select('id,course_id,topic_id,lesson_id,title,description,due_at,allow_late,late_close_at,max_score,status,created_at').eq('course_id',courseId).is('deleted_at',null).order('due_at'),
+    listAssignments:(courseId)=>from('assignments').select('id,course_id,topic_id,lesson_id,title,description,due_at,allow_late,late_close_at,max_score,unlock_mastery_threshold,status,created_at').eq('course_id',courseId).is('deleted_at',null).order('due_at'),
     createAssignment:(row)=>from('assignments').insert({...row,created_by:me()}).select().single(),
     updateAssignment:(id,row)=>from('assignments').update(row).eq('id',id).select().single(),
     listAssignmentObjectives:(assignmentIds)=>from('assignment_objectives').select('assignment_id,objective_id').in('assignment_id',assignmentIds),
