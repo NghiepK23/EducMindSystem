@@ -14,8 +14,8 @@ function showEv(si,j){
   const trace=e=>{
     if(e.key&&e.key[0]==='A'){const id=e.key.slice(1),a=c.assignments.find(x=>String(x.aid)===id)||(c.trash.find(t=>t.ref&&String(t.ref.aid)===id)||{}).ref;
       if(a){const b=a.subs[si];return 'Bài nộp của “'+esc(a.name)+'”: '+(b.score!=null?b.score+'/'+a.max:'chưa chấm')}return 'Bài tập không còn trong danh sách'}
-    if(e.key==='Q'){const t=s.atts.filter(x=>x.status==='GRADED'&&!x.seed).sort((x,y)=>y.total-x.total)[0];return t?'Lượt '+t.n+' của “'+esc(c.quiz.name)+'”: '+t.total.toFixed(1)+'/'+qMax(c)+' (lượt điểm cao nhất)':'Bài tập'}
-    return 'Dữ liệu minh họa ban đầu';
+    if(e.key==='Q'){const t=s.atts.filter(x=>x.status==='GRADED').sort((x,y)=>y.total-x.total)[0];return t?'Lượt '+t.n+' của “'+esc(c.quiz.name)+'”: '+t.total.toFixed(1)+'/'+qMax(c)+' (lượt điểm cao nhất)':'Bài kiểm tra không còn trong danh sách'}
+    return 'Bằng chứng học tập';
   };
   openDlg({title:esc(s.name)+' · '+esc(gl(c,j)),okLabel:'Đóng',text:`Mức nắm vững hiện tại <b>${pct(s.mastery[j])}%</b>, dựa trên ${E.length} bằng chứng. Trọng số giảm dần theo tuổi bằng chứng.<br><br>`+E.map(e=>`<b>${e.src}</b> · điểm chuẩn hóa <b>${e.s.toFixed(2)}</b> · ${fdate(simNow()-(today-e.day)*864e5)} · trọng số ${Math.pow(.5,(today-e.day)/HL).toFixed(2)}<br><span style='color:var(--subtle)'>${trace(e)}</span>`).join('<br><br>'),ok:()=>null});
 }

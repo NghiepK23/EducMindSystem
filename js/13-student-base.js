@@ -8,7 +8,7 @@ const NAVS=[
 ];
 const STT={dashboard:'Tổng quan',calendar:'Lịch & việc cần làm',lessons:'Bài học',assignments:'Bài tập',assessments:'Bài kiểm tra',results:'Kết quả học tập',mastery:'Mức nắm vững',gaps:'Lỗ hổng kiến thức',recommend:'Gợi ý học tập'};
 P.results=P.trend;
-let stuIdx=0,taking=false,redo=null,asgQ=null,asgPick=false,asgPickObj='all',asgHook=null,aiForAsg=null;
+let stuIdx=0,taking=false,redo=null,asgQ=null,asgPick=false,asgPickObj='all',asgHook=null;
 let calendarOffset=0,calendarSelected='';
 const me=()=>{const c=selected();if(role==='S'&&sess)return c.students.find(s=>s.email===sess.email);return c.students[Math.min(stuIdx,c.students.length-1)]};
 const T0=Date.now();

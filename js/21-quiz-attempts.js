@@ -10,7 +10,7 @@ function completeAttempt(c,s,att){
   const Q=c.quiz.qs,mx=qMax(c);
   att.status='GRADED';att.total=Q.reduce((n,x)=>n+(att.sc[x.qid]||0),0);att.ratio=att.total/mx;
   const g=s.atts.filter(x=>x.status==='GRADED');s.att.last=g[g.length-1].ratio;s.att.best=Math.max(...g.map(x=>x.ratio));
-  const others=g.filter(x=>x!==att&&!x.seed).map(x=>x.ratio),top=Math.max(-1,...others),before=s.mastery.slice(),al={};
+  const others=g.filter(x=>x!==att).map(x=>x.ratio),top=Math.max(-1,...others),before=s.mastery.slice(),al={};
   Q.forEach(x=>{const q=qOf(c,x.qid);q.objs.forEach(j=>{const a=al[j]||(al[j]=[0,0]);a[0]+=(att.sc[x.qid]||0)/q.objs.length;a[1]+=x.w/q.objs.length})});
   if(att.ratio>=top)Object.keys(al).forEach(k=>{const j=+k,sc=al[k][0]/al[k][1],e=s.ev[j].find(x=>x.key==='Q');if(e){e.s=sc;e.day=today}else s.ev[j].push({s:sc,day:today,src:'Bài tập',key:'Q'});recalcPair(s,j)});
   recalcClass(c);
@@ -30,7 +30,7 @@ function startQuiz(){
     if(q.deleted||q.status!=='Đã xuất bản'||!scopeLive(c,q)){toast('Bài tập chưa mở.');return}
     if(!qWindow(c)){toast('Chưa đến hoặc đã quá thời gian làm bài.');return}
     if(s.att.used>=c.maxAtt){toast('Em đã dùng hết số lần làm.');return}
-    const t=simNow(),att={n:s.atts.length+1,status:'IN_PROGRESS',ans:{},presentation:q.gameMode||'classic',gameIndex:0,start:t,end:Math.min(t+q.dur*60000,dmy(q.close,23,59))};
+    const t=simNow(),att={n:s.atts.length+1,status:'IN_PROGRESS',ans:{},start:t,end:Math.min(t+q.dur*60000,dmy(q.close,23,59))};
     s.atts.push(att);s.att.used++;s.att.cur=att;
   }
   taking=true;render();
@@ -46,7 +46,6 @@ function sQuiz(){
   if(q.deleted||q.status!=='Đã xuất bản'||!scopeLive(c,q))return `<section class='panel'><h2>Bài kiểm tra</h2><div class='empty'>Hiện chưa có bài kiểm tra nào đang mở.</div></section>`;
   if(a.cur&&simNow()>a.cur.end){submitAttempt(c,s);taking=false;toast('Hết hạn của lượt làm: hệ thống đã tự nộp các câu đã lưu.')}
   if(a.cur&&taking){
-    if((a.cur.presentation||q.gameMode)==='race')return quizRaceHtml(c,q,a.cur);
     const submitLabel=a.cur.n>1?'Nộp lại':'Nộp bài';
     const inp=(x,qi)=>{const qq=qOf(c,x.qid),v=a.cur.ans[x.qid];
       if(qq.type==='MULTIPLE_CHOICE')return qq.opts.map((o,oi)=>`<label style='display:block;padding:3px 0'><input type='checkbox' ${(v||[]).includes(oi)?'checked':''} onchange='togAns(${qi},${oi},this.checked)'> ${esc(o)}</label>`).join('');
@@ -61,6 +60,6 @@ function sQuiz(){
 function quizResultsHtml(){
   const c=selected(),s=me(),mx=qMax(c),o=offOf(c,s);
   if(!s.atts.length)return `<section class='panel'><h2>Kết quả bài kiểm tra</h2><p class='muted' style='margin:0'>Em chưa làm bài kiểm tra nào.</p></section>`;
-  return `<section class='panel'><h2>Kết quả bài kiểm tra</h2><p class='lead'>${esc(c.quiz.name)}${c.quiz.deleted?' (đã xóa · chỉ đọc)':''}. Điểm chính thức là lượt cao nhất: <b>${o==null?'chưa có':o.toFixed(1)+'/'+mx}</b></p>${s.atts.map(t=>`<details class='item' style='display:block'><summary><b>Lượt ${t.n}</b> · ${t.status==='GRADED'?'Điểm '+t.total.toFixed(1)+'/'+mx:t.status==='SUBMITTED'?'Chờ chấm: còn '+c.quiz.qs.filter(x=>t.sc[x.qid]==null).length+' câu':'Đang làm'}${o!=null&&t.status==='GRADED'&&t.total===o?' · lượt cao nhất':''}</summary>${t.status==='GRADED'&&!t.seed?c.quiz.qs.map((x,i)=>`<div style='padding:3px 0'>Câu ${i+1}: <b>${t.sc[x.qid]}/${x.w}</b>${t.fb[x.qid]?' · Nhận xét: '+esc(t.fb[x.qid]):''}</div>`).join(''):`<p class='muted' style='margin:6px 0 0'>${t.seed?'Dữ liệu minh họa, không có chi tiết từng câu.':'Chi tiết từng câu hiện sau khi lượt được chấm xong.'}</p>`}</details>`).join('')}</section>`;
+  return `<section class='panel'><h2>Kết quả bài kiểm tra</h2><p class='lead'>${esc(c.quiz.name)}${c.quiz.deleted?' (đã xóa · chỉ đọc)':''}. Điểm chính thức là lượt cao nhất: <b>${o==null?'chưa có':o.toFixed(1)+'/'+mx}</b></p>${s.atts.map(t=>`<details class='item' style='display:block'><summary><b>Lượt ${t.n}</b> · ${t.status==='GRADED'?'Điểm '+t.total.toFixed(1)+'/'+mx:t.status==='SUBMITTED'?'Chờ chấm: còn '+c.quiz.qs.filter(x=>t.sc[x.qid]==null).length+' câu':'Đang làm'}${o!=null&&t.status==='GRADED'&&t.total===o?' · lượt cao nhất':''}</summary>${t.status==='GRADED'?c.quiz.qs.map((x,i)=>`<div style='padding:3px 0'>Câu ${i+1}: <b>${t.sc[x.qid]}/${x.w}</b>${t.fb[x.qid]?' · Nhận xét: '+esc(t.fb[x.qid]):''}</div>`).join(''):`<p class='muted' style='margin:6px 0 0'>Chi tiết từng câu hiện sau khi lượt được chấm xong.</p>`}</details>`).join('')}</section>`;
 }
 function sResults(){const h=sResultsA(),i=h.indexOf("<section class='panel'><h2>Kết quả bài kiểm tra</h2>");return (i>0?h.slice(0,i):h)+quizResultsHtml()}

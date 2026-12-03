@@ -2,7 +2,6 @@
    Quản lý nội dung: tài khoản mẫu, chủ đề, tạo lớp, thêm / xóa học sinh, tài liệu chung. */
 /* ===== Đợt 7: quản lý nội dung (US-T00, T01, T02A, T02, T03) ===== */
 let TID=1;
-/* Tài khoản demo đã gỡ bỏ: hệ thống chỉ dùng tài khoản thật đăng ký qua Supabase. */
 const ACCT={};
 const topicOf=(c,l)=>c.topics.find(t=>t.id===l.tid)||{title:c.topic,status:'Đã xuất bản'};
 const topicLive=(c,l)=>{const t=c.topics.find(x=>x.id===l.tid);return !!t&&t.status==='Đã xuất bản'};
@@ -42,7 +41,7 @@ function newClass(){
     if(!p)return CLS_ERR;
     const n=p.id,g=p.grade;
     if(classes.some(x=>x.id===n))return 'Đã có lớp trùng tên.';
-    classes.push({id:n,owner:sess.email,grade:g,sy:v.y.trim(),count:0,topic:'',lessons:[],goals:[],scores:[],teacher:'Cô Lan',students:[],lessonsData:[],assignments:[],quiz:{name:'',status:'Nháp',dur:15,open:'',close:'',qs:[],deleted:true},maxAtt:null,trash:[],bank:[],topics:[],cres:[],left:[],addLog:[]});
+    classes.push({id:n,owner:sess.email,grade:g,sy:v.y.trim(),count:0,topic:'',lessons:[],goals:[],scores:[],teacher:acctName(),students:[],lessonsData:[],assignments:[],quiz:{name:'',status:'Nháp',dur:15,open:'',close:'',qs:[],deleted:true},maxAtt:null,trash:[],bank:[],topics:[],cres:[],left:[],addLog:[]});
     current=n;page='students';toast('Đã tạo lớp '+n+'. Bạn là người phụ trách lớp này.');return null}});
 }
 function addStudentRec(c,email,name){

@@ -10,20 +10,29 @@ function recActionLabel(x){
   if(t.kind==='assessment')return 'Làm bài kiểm tra';
   if(t.kind==='assignment'){
     const a=selected().assignments[t.i];
-    return !a?'Mở gợi ý':a.gameMode==='survival'?'Chọn cách chơi':asgIsQ(a)?'Bắt đầu luyện tập':'Mở bài nộp';
+    return !a?'Mở gợi ý':asgIsQ(a)?'Bắt đầu Ai là triệu phú?':'Mở bài nộp';
   }
   return 'Thực hiện gợi ý';
 }
 function recIcon(x){
   const t=x&&x[4];if(t&&t.kind==='lesson')return ic('lessons',17);
-  if(t&&t.kind==='assignment')return ic(selected().assignments[t.i]?.gameMode==='survival'?'play':'assignments',17);
+  if(t&&t.kind==='assignment')return ic('assignments',17);
   if(t&&t.kind==='assessment')return ic('assessments',17);
   if(t&&t.kind==='cres')return ic('file',17);
   return ic('arrow',17);
 }
 function sRecs(){
   const c=selected(),L=activeRecs(c,me()),sk=!!c.recSkip;
-  return `<section class='panel student-recommendations' aria-labelledby='h-sg'><header class='student-recs-header'><div><span class='student-page-eyebrow'>LỘ TRÌNH CÁ NHÂN</span><h2 id='h-sg'>Gợi ý học tập</h2><p>${sk?'Chọn một gợi ý để bắt đầu ngay, hoặc để lại thực hiện sau.':'Hãy bắt đầu từ gợi ý phù hợp với mục tiêu của em; nội dung sẽ mở trực tiếp.'}</p></div><span class='student-recs-count'>${L.length}<small>${L.length===1?'gợi ý':'gợi ý'}</small></span></header>${L.length?`<div class='student-recs-list'>${L.map((x,i)=>`<article class='student-rec-card'><div class='student-rec-symbol ${x[1]}' aria-hidden='true'>${ic(x[0]==='Ôn lại nội dung'?'lessons':x[0]==='Làm lại bài kiểm tra'?'refresh':x[0]==='Hoạt động nâng cao'?'spark':'target',20)}</div><div class='student-rec-content'><div class='student-rec-labels'><span class='pill ${x[1]}'>${esc(x[0])}</span>${!sk&&x[4]?`<span class='pill need'>Cần hoàn thành</span>`:''}</div><h3>${esc(x[2])}</h3><p>${esc(SR[x[0]]||x[3])}</p>${x[4]?`<div class='student-rec-target'><span>Nội dung đề xuất</span><b>${esc(x[4].label)}</b></div>`:`<div class='student-rec-finished'>Em đã làm các hoạt động hiện có cho mục tiêu này. Hãy tiếp tục phát huy!</div>`}</div><div class='student-rec-actions'>${x[4]?`<button type='button' class='btn student-rec-primary' data-noicon='1' onclick='recAct(${i},true)'>${recIcon(x)}<span>${recActionLabel(x)}</span>${ic('arrow',15)}</button>`:sk?`<button type='button' class='btn student-rec-primary' data-noicon='1' onclick='recAct(${i},true)'>${ic('check',16)}<span>Đã nắm rõ</span></button>`:''}${sk?`<button type='button' class='btn light student-rec-later' data-noicon='1' onclick='recAct(${i},false)'>${ic('clock',15)}<span>Để sau</span></button>`:''}</div></article>`).join('')}</div>`:`<div class='student-recs-empty'><span aria-hidden='true'>✨</span><h3>Chưa có gợi ý mới</h3><p>Khi có mục tiêu cần củng cố hoặc hoạt động nâng cao, gợi ý sẽ xuất hiện tại đây.</p></div>`}</section>`;
+  return `<section class='panel student-recommendations' aria-labelledby='h-sg'>
+    <header class='student-recs-header'><div><span class='student-page-eyebrow'>LỘ TRÌNH CÁ NHÂN</span><h2 id='h-sg'>Gợi ý học tập</h2><p>${sk?'Chọn một gợi ý để bắt đầu ngay, hoặc để lại thực hiện sau.':'Hãy bắt đầu từ gợi ý phù hợp với mục tiêu của em; nội dung sẽ mở trực tiếp.'}</p></div><span class='student-recs-count'>${L.length}<small>${L.length===1?'gợi ý':'gợi ý'}</small></span></header>
+    <ol class='learning-cycle' aria-label='Vòng lặp cá nhân hóa'>
+      <li><span>1</span><b>Chẩn đoán</b><small>Dựa trên lỗi sai và mức nắm vững</small></li>
+      <li><span>2</span><b>Đề xuất</b><small>Chọn mục tiêu và hoạt động tiếp theo</small></li>
+      <li><span>3</span><b>Luyện tập</b><small>Thực hiện nội dung phù hợp</small></li>
+      <li><span>4</span><b>Đo lại</b><small>Lưu kết quả từng lượt làm</small></li>
+      <li><span>5</span><b>Cập nhật</b><small>Điều chỉnh lộ trình tiếp theo</small></li>
+    </ol>
+    ${L.length?`<div class='student-recs-list'>${L.map((x,i)=>{const p=recProtocol(x[0]);return `<article class='student-rec-card'><div class='student-rec-symbol ${x[1]}' aria-hidden='true'>${ic(x[0]==='Ôn lại nội dung'?'lessons':x[0]==='Làm lại bài kiểm tra'?'refresh':x[0]==='Hoạt động nâng cao'?'spark':'target',20)}</div><div class='student-rec-content'><div class='student-rec-labels'><span class='pill ${x[1]}'>${esc(x[0])}</span>${!sk&&x[4]?`<span class='pill need'>Cần hoàn thành</span>`:''}</div><h3>${esc(x[2])}</h3><p>${esc(SR[x[0]]||x[3])}</p>${x[4]?`<div class='student-rec-target'><span>Lý do hệ thống đề xuất</span><b>${esc(x[4].label)}</b><small>${esc(x[3])}</small></div>`:`<div class='student-rec-finished'>Em đã làm các hoạt động hiện có cho mục tiêu này. Hãy tiếp tục phát huy!</div>`}<div class='student-rec-plan'><div><span>Cách thực hiện</span><b>${esc(p.steps)}</b></div><div><span>Đánh giá kết quả</span><b>${esc(p.evaluation)}</b></div></div></div><div class='student-rec-actions'>${x[4]?`<button type='button' class='btn student-rec-primary' data-noicon='1' onclick='recAct(${i},true)'>${recIcon(x)}<span>${recActionLabel(x)}</span>${ic('arrow',15)}</button>`:sk?`<button type='button' class='btn student-rec-primary' data-noicon='1' onclick='recAct(${i},true)'>${ic('check',16)}<span>Đã nắm rõ</span></button>`:''}${sk?`<button type='button' class='btn light student-rec-later' data-noicon='1' onclick='recAct(${i},false)'>${ic('clock',15)}<span>Để sau</span></button>`:''}</div></article>`}).join('')}</div>`:`<div class='student-recs-empty'><span aria-hidden='true'>✨</span><h3>Chưa có gợi ý mới</h3><p>Khi có mục tiêu cần củng cố hoặc hoạt động nâng cao, gợi ý sẽ xuất hiện tại đây.</p></div>`}</section>`;
 }
 function recAct(i,acc){
   const c=selected(),s=me(),x=activeRecs(c,s)[i];if(!x)return;

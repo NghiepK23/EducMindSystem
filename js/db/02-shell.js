@@ -1,13 +1,13 @@
 /* EducMind · js/db/02-shell.js
    Khung giao diện của chế độ dữ liệu thật: thanh trên, thanh điều hướng, ô chọn lớp, thông báo và hộp thoại tài khoản.
-   Lưu ý: Dùng lại các lớp CSS của bản gốc (.top, .side, .nav, .head, .panel, …) nên giao diện giống chế độ demo. */
+   Lưu ý: Dùng lại các lớp CSS của bản gốc (.top, .side, .nav, .head, .panel, …) để giữ giao diện nhất quán. */
 
 /* Danh mục điều hướng: [tên nhóm, [[khóa trang, nhãn, biểu tượng], …]] */
 const DB_NAV_T = [
   ['', [['home', 'Tổng quan', 'dashboard'], ['schedule', 'Lịch & việc cần làm', 'calendar']]],
-  ['Dạy học', [['content', 'Thư mục học tập', 'lessons'], ['assignments', 'Bài tập', 'navAsg'], ['questions', 'Ngân hàng câu hỏi', 'questionBank'], ['assessments', 'Bài kiểm tra', 'exam'], ['ai', 'AI tạo câu hỏi', 'spark']]],
+  ['Dạy học', [['content', 'Thư mục học tập', 'lessons'], ['assignments', 'Bài tập', 'navAsg'], ['questions', 'Ngân hàng câu hỏi', 'questionBank'], ['assessments', 'Bài kiểm tra', 'exam']]],
   ['Đánh giá học tập', [['progress', 'Mức độ nắm vững', 'mastery'], ['gaps', 'Lỗ hổng kiến thức', 'gaps'], ['recommend', 'Gợi ý học tập', 'recommend'], ['report', 'Báo cáo tiến bộ', 'trend']]],
-  ['Quản lý', [['classes', 'Lớp học phụ trách', 'classes'], ['trash', 'Thùng rác', 'trash'], ['history', 'Lịch sử chỉnh sửa', 'history']]],
+  ['Quản lý', [['classes', 'Lớp học phụ trách', 'classes'], ['trash', 'Thùng rác', 'trash']]],
 ];
 const DB_NAV_S = [
   ['', [['home', 'Tổng quan', 'dashboard'], ['schedule', 'Lịch & việc cần làm', 'calendar']]],
@@ -80,7 +80,6 @@ function dbShell(P, body) {
 }
 
 /* ===== Thông báo ===== */
-const DB_NOTIF_EVERY = 60000;
 async function dbLoadNotifications(reportError = false) {
   if (!dbActive()) return false;
   try {
@@ -110,7 +109,6 @@ function dbPaintBell() {
 }
 function dbStartNotifications() {
   dbLoadNotifications();
-  DB.timers.push(setInterval(dbLoadNotifications, DB_NOTIF_EVERY));
   /* Realtime: chuông tự cập nhật khi có thông báo mới; dự phòng tự nạp lại định kỳ. */
   if (typeof dbLiveStart === 'function') dbLiveStart();
 }
@@ -124,7 +122,6 @@ function dbNotifTarget(n) {
     assignments: ['assignments', p.assignment_id ? { id: p.assignment_id } : {}],
     assessments: ['assessments', p.assessment_id ? { id: p.assessment_id } : {}],
     recommend: ['recommend', {}],
-    ai: ['ai', {}],
     students: ['classes', {}],
     dashboard: ['home', {}],
   };
@@ -186,7 +183,6 @@ DB_ACT.openNotif = async (el) => {
   if (t.classId && t.classId !== DB.classId && DB.classes.some((c) => c.id === t.classId)) await dbSetClass(t.classId, t.page, t.arg);
   else await dbGo(t.page, t.arg);
 };
-
 /* ===== Tài khoản ===== */
 DB_ACT.openAccount = async () => {
   const courses = await dbCall(EducMindDB.listCoursesForClasses(DB.classes.map((c) => c.id)));
@@ -211,7 +207,7 @@ DB_ACT.openAccount = async () => {
       ${teacherFields}
       ${dbField('Họ và tên', 'db-acc-name', `<input id="db-acc-name" name="full_name" maxlength="120" value="${h(DB.me.full_name)}" autocomplete="name">`)}
       <div class="field"><span class="db-label">Mật khẩu</span>${dbBtn('Đổi mật khẩu', 'changePassword', {}, 'light')}</div>
-      ${dbIsTeacher() ? `<div class="field"><span class="db-label">Tạo câu hỏi bằng AI</span>${dbBtn('Quản lý API key Gemini', 'aiKeySettings', {}, 'light')}</div>` : ''}`,
+      `,
     onOk: async (v) => {
       if (!v.full_name) throw new Error('Nhập họ và tên.');
       const className = String(v.class_name || '').trim(), subject = String(v.subject || '').trim();
@@ -269,32 +265,3 @@ DB_ACT.changePassword = () => {
     },
   });
 };
-
-DB_ACT.aiKeySettings = async () => {
-  const status = await dbCall(EducMindDB.aiCredentials('status'));
-  dbOpenDialog({
-    title: 'API key Gemini',
-    okLabel: 'Lưu API key',
-    body: `<p class="lead">${status.configured ? `Đã lưu key kết thúc bằng <b>…${h(status.key_hint)}</b>.` : 'Chưa có API key Gemini được lưu.'}</p>
-      <p class="muted">Nhập key của dự án Google AI Studio. Key được mã hóa trên máy chủ; ứng dụng không gửi key này xuống màn hình sau khi lưu.</p>
-      ${dbField('API key Gemini', 'db-ai-key', `<input id="db-ai-key" name="api_key" type="password" maxlength="256" autocomplete="off" required>`, 'Để thay key hiện tại, nhập key mới vào đây.') }
-      ${status.configured ? `<div class="row">${dbBtn('Xóa API key đã lưu', 'aiKeyDelete', {}, 'light mini danger-soft')}</div>` : ''}`,
-    onOk: async (v) => {
-      const apiKey = (v.api_key || '').trim();
-      if (!apiKey) throw new Error('Hãy nhập API key Gemini cần lưu.');
-      await dbCall(EducMindDB.aiCredentials('save', apiKey));
-      toast('Đã lưu API key Gemini riêng cho tài khoản.');
-    },
-  });
-};
-
-DB_ACT.aiKeyDelete = () => dbConfirm(
-  'Xóa API key Gemini?',
-  'Bạn sẽ không thể tạo câu hỏi bằng AI cho đến khi lưu key mới.',
-  'Xóa API key',
-  async () => {
-    await dbCall(EducMindDB.aiCredentials('delete'));
-    toast('Đã xóa API key Gemini khỏi tài khoản.');
-  },
-  true,
-);

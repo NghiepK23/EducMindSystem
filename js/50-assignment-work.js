@@ -20,12 +20,9 @@ classes.forEach(c=>c.assignments.forEach(a=>{
   a.kind='QUIZ';const w=Math.floor(a.max/L.length*10)/10;
   a.qs=L.map((q,k)=>({qid:q.id,w:k===L.length-1?+(a.max-w*(L.length-1)).toFixed(1):w}));
 }));
-/* Sinh chi tiết câu trả lời minh họa khớp điểm đã có, sau khi bài tập mẫu có bộ câu hỏi */
-classes.forEach(c=>c.students.forEach((s,i)=>c.assignments.forEach((a,ai)=>{const b=a.subs[i];if(b&&b.has&&(a.qs||[]).length&&!b.qa)b.qa=seedQA(c,a,b,i)})));
-
 /* --- Học sinh: làm bài / luyện tập lại --- */
 const rdR=()=>{if(!redo)return null;const b=redo.a.subs[redo.c.students.indexOf(redo.s)];return b&&b.redo||null};
-const rdPresentation=(b,a)=>['survival','race','blitz'].includes(b&&b.presentation)?b.presentation:(a&&['survival','race','blitz'].includes(a.gameMode)?a.gameMode:'race');
+const rdPresentation=()=> 'millionaire';
 const rdAllowed=(c,s,a,b)=>b.has?pCanRedo(c,s,a):(asgIsQ(a)&&inWin(a)&&!pAsgBlock(c,s,a));
 const rdAnswered=(q,v)=>q.type==='MULTIPLE_CHOICE'?Array.isArray(v)&&v.length>0:(q.type==='SHORT_ANSWER'||q.type==='ESSAY')?typeof v==='string'&&v.trim()!=='':typeof v==='number';
 const rdAnsTxt=(q,v)=>{
@@ -39,11 +36,8 @@ function workOpen(ai,selectedPresentation){
   const c=selected(),s=me(),a=c.assignments[ai],b=a.subs[c.students.indexOf(s)];
   if(!asgIsQ(a)){redoFile(ai);return}
   if(!rdAllowed(c,s,a,b)){toast(b.has?'Hiện không thể luyện tập lại bài này.':'Hiện không thể làm bài này.');return}
-  if(!b.redo)b.redo={qs:rdBuild(c,a),ans:{},miss:[],presentation:selectedPresentation||rdPresentation(b,a),playMode:'solo',gameIndex:0,hp:3,feedback:{}};
-  else if(selectedPresentation)b.redo.presentation=selectedPresentation;
-  else if(!['survival','race','blitz'].includes(b.redo.presentation))b.redo.presentation=rdPresentation(b,a);
-  else if(!Object.keys(b.redo.ans||{}).length)b.redo.presentation=rdPresentation(b,a);
-  if(b.redo.presentation==='survival'){b.redo.playMode=b.redo.playMode||'solo';b.redo.hp=Number.isFinite(b.redo.hp)?b.redo.hp:3;b.redo.feedback=b.redo.feedback||{}}
+  if(!b.redo)b.redo={qs:rdBuild(c,a),ans:{},miss:[],presentation:'millionaire',playMode:'solo',gameIndex:0,feedback:{}};
+  else b.redo.presentation='millionaire';
   page='assignments';redo={c,a,s};focusId='rd-top';render();window.scrollTo(0,0);
 }
 const redoWork=workOpen,startWork=workOpen;
@@ -72,11 +66,11 @@ function rdTouch(qi){
   if(progress)progress.style.width=(R.qs.length?Math.round(done/R.qs.length*100):0)+'%';
   if(progressTrack)progressTrack.setAttribute('aria-valuenow',String(done));
   if(progressText)progressText.textContent='Đã trả lời '+done+'/'+R.qs.length+' câu';
-  if(R.presentation==='race'){raceSync(done,R.qs.length,R.gameIndex||0);const cur=R.qs[R.gameIndex||0];raceSetStatus(raceAnswerState(cur,R.ans[cur&&cur.id]))}else if(R.presentation==='survival')survivalSync(R)
+  if(R.presentation==='millionaire'){const cur=R.qs[R.gameIndex||0];if(cur&&typeof millionaireAnswerState==='function'){const el=document.getElementById('millionaire-answer-status');if(el)el.textContent=millionaireAnswerState(cur,R.ans[cur.id])}}
 }
 function rdSet(qi,v){const R=rdR();if(!R)return;R.ans[R.qs[qi].id]=v;rdTouch(qi)}
 function rdTog(qi,oi,on){const R=rdR();if(!R)return;const id=R.qs[qi].id,r=R.ans[id]||[];R.ans[id]=on?[...r.filter(x=>x!==oi),oi]:r.filter(x=>x!==oi);rdTouch(qi)}
-function rdPause(){const c=redo&&redo.c,a=redo&&redo.a,i=c&&a?c.assignments.indexOf(a):-1,s=redo&&redo.s,b=i>=0&&s?a.subs[c.students.indexOf(s)]:null;redo=null;page=b&&b.has?'results':'assignments';focusId=i>=0?(b&&b.has?'result-'+i:'as-'+i):null;render();window.scrollTo(0,0)}
+function rdPause(){DbSfx.stopAssignmentMusic();const c=redo&&redo.c,a=redo&&redo.a,i=c&&a?c.assignments.indexOf(a):-1,s=redo&&redo.s,b=i>=0&&s?a.subs[c.students.indexOf(s)]:null;redo=null;page=b&&b.has?'results':'assignments';focusId=i>=0?(b&&b.has?'result-'+i:'as-'+i):null;render();window.scrollTo(0,0)}
 /* Chấm xong mọi câu thì tính điểm bài và ghi bằng chứng theo từng mục tiêu */
 function asgFinal(c,ai,si){
   const a=c.assignments[ai],s=c.students[si],b=a.subs[si],Q=b.qa;
@@ -95,31 +89,30 @@ function rdSubmit(){
   const c=redo.c,s=redo.s,a=redo.a,si=c.students.indexOf(s),b=a.subs[si],R=b&&b.redo,i=c.assignments.indexOf(a);
   if(!R)return;
   const first=!b.has;
-  if(!rdAllowed(c,s,a,b)){redo=null;render();toast(first?'Đã quá thời hạn làm bài.':'Bài này không còn luyện tập lại được (đã hết lượt hoặc đã đạt yêu cầu).');return}
+  if(!rdAllowed(c,s,a,b)){DbSfx.stopAssignmentMusic();redo=null;render();toast(first?'Đã quá thời hạn làm bài.':'Bài này không còn luyện tập lại được (đã hết lượt hoặc đã đạt yêu cầu).');return}
   const recKeys=recKeysForTarget(c,s,'assignment',i);
   const miss=[];R.qs.forEach((q,qi)=>{if(!rdAnswered(q,R.ans[q.id]))miss.push(qi)});
   if(miss.length){
-    R.miss=miss;if(R.presentation==='race'||R.presentation==='survival'||R.presentation==='blitz')R.gameIndex=miss[0];render();
+    R.miss=miss;R.gameIndex=miss[0];render();
     toast('Em phải làm đủ toàn bộ bài tập: còn thiếu câu '+miss.map(x=>x+1).join(', ')+'.');
     const f=document.getElementById('rd-q'+miss[0]);if(f)f.scrollIntoView({block:'center'});
     return;
   }
+  DbSfx.stopAssignmentMusic();
   const qa=R.qs.map(q=>{const v=R.ans[q.id],bq=qOf(c,q.id),ob=!!(bq&&isObj(bq));return {q:q.content,t:q.type,a:rdAnsTxt(q,v),w:q.w,objs:q.objs,got:ob?autoScore(bq,q.w,v):null,fb:'',ok:ob?autoScore(bq,1,v)===1:null}});
   const txt='Bài làm dạng bộ câu hỏi: đã trả lời '+qa.length+'/'+qa.length+' câu';
-  const playedAs=R.presentation||a.gameMode||'race';
+  const playedAs='millionaire';
   if(first){b.presentation=playedAs;b.has=true;b.tries=1;b.status=simNow()<=dueMs(a)?'SUBMITTED':'LATE';b.score=null;b.fb='';b.qa=qa;b.text=txt;b.file=null;b.edited=false;b.redo=null;a.submitted=a.subs.filter(x=>x.has).length}
   else{
-    (b.hist=b.hist||[]).push({score:b.score,fb:b.fb||'',text:b.text||'',file:b.file||null,qa:b.qa||null,presentation:b.presentation||'race'});
+    (b.hist=b.hist||[]).push({score:b.score,fb:b.fb||'',text:b.text||'',file:b.file||null,qa:b.qa||null,presentation:b.presentation||'millionaire'});
     b.presentation=playedAs;b.tries=(b.tries||1)+1;b.score=null;b.fb='';b.qa=qa;b.text=txt;b.file=null;b.edited=false;b.redo=null;
     notify('SUBMISSION_RESUBMITTED',s.name+' đã luyện tập lại: '+a.name,{page:'assignments',c,ref:a},c.owner);
   }
-  const completedSurvival=R.presentation==='survival';
   const done=asgFinal(c,i,si);a.graded=a.subs.filter(x=>x.score!=null).length;
   markRecKeys(s,recKeys,'assignment-completed');
   /* còn câu chấm tay thì AI chấm trước và soạn nhận xét để giáo viên xác nhận */
   if(!done&&typeof aiGradeOne==='function')aiGradeOne(c,i,si,true);
-  if(completedSurvival){survivalResult={name:a.name,score:b.score,max:a.max,count:qa.length,correct:qa.filter(x=>x.ok===true).length,waiting:b.score==null};page='assignments';focusId='as-'+i}
-  else{page='results';focusId='result-'+i}
+  page='results';focusId='result-'+i
   redo=null;render();window.scrollTo(0,0);
   openDlg({
     title:'Nộp bài thành công!',
@@ -136,7 +129,7 @@ function redoPanel(){
   if(role!=='S'||!s||redo.c!==c||redo.s!==s){redo=null;return ''}
   const a=redo.a,b=a.subs[c.students.indexOf(s)];
   if(!b||!b.redo||!rdAllowed(c,s,a,b)){redo=null;return ''}
-  if(!['survival','race','blitz'].includes(b.redo.presentation))b.redo.presentation=rdPresentation(b,a);
+  b.redo.presentation='millionaire';
   return examHtml(c,a,b,b.redo,!b.has,false);
 }
 /* Giao diện làm bài dùng chung cho học sinh và cho bản xem trước của giáo viên (pv=true: không nộp, không lưu) */
@@ -144,9 +137,7 @@ function examHtml(c,a,b,R,first,pv){
   const tot=R.qs.length,done=R.qs.filter(q=>rdAnswered(q,R.ans[q.id])).length;
   const prev=!first&&b.score!=null?'Lần trước: '+b.score+'/'+a.max+(b.fb?' · Nhận xét: '+esc(b.fb):''):'';
   const tw=+R.qs.reduce((n,q)=>n+q.w,0).toFixed(2);
-  if((R.presentation||a.gameMode)==='survival')return examSurvivalHtml(c,a,b,R,first,pv,prev,tw,tot,done);
-  if((R.presentation||a.gameMode)==='race')return examRaceHtml(c,a,b,R,first,pv,prev,tw,tot,done);
-  if((R.presentation||a.gameMode)==='blitz')return examBlitzHtml(c,a,b,R,first,pv,prev,tw,tot,done);
+  if((R.presentation||a.gameMode)==='millionaire')return examMillionaireHtml(c,a,b,R,first,pv,prev,tw,tot,done);
   const inp=(q,qi)=>{
     const v=R.ans[q.id],disabled=pv?'disabled':'';
     if(q.type==='MULTIPLE_CHOICE')return `<div class='assignment-answer-list'>${q.opts.map((o,oi)=>`<label class='assignment-answer-option'><input type='checkbox' ${disabled} ${(v||[]).includes(oi)?'checked':''} onchange='rdTog(${qi},${oi},this.checked)'><span>${esc(o)}</span></label>`).join('')}</div>`;

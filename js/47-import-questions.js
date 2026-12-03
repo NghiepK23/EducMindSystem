@@ -92,6 +92,5 @@ function impCommitQ(){
   L.forEach(o=>{const nq=Object.assign({id:'C'+(QID++),src:'MANUAL',upd:stamp()},o);normQ(c,nq);c.bank.push(nq)});
   impClose();render();toast('Đã nhập '+L.length+' câu hỏi vào ngân hàng (nguồn: tự soạn).');
 }
-const _qp0=questionsPage,_st0=students;
-window.questionsPage=function(){return aiInline(selected(),'bank')+_qp0()};
+const _st0=students;
 window.students=function(){return _st0().replace("<button class='btn' onclick='addStudents()'>","<span class='row'><button class='btn light' onclick=\"importFile('students')\">Nhập từ Excel/Word</button><button class='btn' onclick='addStudents()'>").replace('Thêm học sinh</button></div>','Thêm học sinh</button></span></div>')};

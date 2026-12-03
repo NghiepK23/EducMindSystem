@@ -4,7 +4,7 @@
 function notify(type,title,tg,to){
   if(tg&&tg.lesson&&tg.outs)tg={page:tg.forAsg?'assignments':'questions',c:tg.c,aiId:tg.id};
   if(tg&&(tg.page==='assessments'||tg.page==='insight'))tg={page:'assignments',tab:'quiz',c:tg.c,ref:tg.ref};
-  NOTIFS.unshift({id:++NID,type,title,tg:tg||{},to:to||TEACHER,read:false,at:stamp(),readAt:null});
+  NOTIFS.unshift({id:++NID,type,title,tg:tg||{},to:to||(sess&&sess.email)||'',read:false,at:stamp(),readAt:null});
 }
 const myNotifs=()=>sess?NOTIFS.filter(n=>n.to===sess.email):[];
 /* Gửi thông báo cho toàn bộ học sinh của lớp khi giáo viên xuất bản nội dung mới.

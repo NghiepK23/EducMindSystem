@@ -19,7 +19,6 @@ const DB = {
   seq: 0,          // số thứ tự lần nạp; kết quả của lần nạp cũ bị bỏ qua
   clockSkew: 0,    // giờ máy chủ trừ giờ máy người dùng (mili giây)
   resetForms: false,
-  timers: [],      // các bộ hẹn giờ cần dừng khi đăng xuất
 };
 /* Mỗi tệp trang đăng ký trang của mình vào DB_PAGES và các thao tác vào DB_ACT. */
 const DB_PAGES = {};   // khóa trang -> { title, sub, load(): Promise<data>, view(data): html, noClass }
@@ -728,9 +727,8 @@ async function dbStart(profile) {
 }
 /* Xóa mọi dữ liệu của phiên khỏi bộ nhớ (đăng xuất, hết phiên). */
 function dbReset() {
-  DB.timers.forEach((t) => clearInterval(t));
   if (typeof dbLiveStop === 'function') dbLiveStop();
-  Object.assign(DB, { me: null, classes: [], classId: '', course: null, page: 'home', arg: {}, data: null, loading: false, loadError: '', dialog: null, notifs: [], timers: [], resetForms: true, _routeKey: '' });
+  Object.assign(DB, { me: null, classes: [], classId: '', course: null, page: 'home', arg: {}, data: null, loading: false, loadError: '', dialog: null, notifs: [], resetForms: true, _routeKey: '' });
   DB.seq++;
   if (typeof dbExamStop === 'function') dbExamStop();
 }

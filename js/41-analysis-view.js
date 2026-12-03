@@ -1,5 +1,5 @@
 /* EducMind · js/41-analysis-view.js
-   Giao diện phân tích theo bảy mức, lượt làm mẫu, và phần nhận xét hiển thị cho học sinh. */
+   Giao diện phân tích theo bảy mức và phần nhận xét hiển thị cho học sinh. */
 /* --- thân phân tích theo bảy mức --- */
 function anBody(c, kind, ai, rows, l) {
   const items = anItems(c, kind, ai);
@@ -78,7 +78,7 @@ function anSection(c, kind, ai) {
   const lv = kind === 'quiz' ? anLvQ : anLvA;
   const all = anRows(c, kind, ai), rows = anFilter(c, all);
   const nStu = new Set(all.map(r => r.si)).size;
-  const head = `<section class='panel' aria-labelledby='h-an'><div class='row between' style='flex-wrap:wrap;gap:10px'><div><h2 id='h-an'>Phân tích đánh giá · ${esc(anName(c, kind, ai))}</h2><div class='muted' style='margin-top:4px'>Bảy mức hỗ trợ: chấm tự động bằng quy tắc (1–3) và chức năng AI hỗ trợ (4–7). Chạy cho cả lớp hoặc từng học sinh; mỗi kết quả và lượt làm đều có sẵn chức năng đi kèm.</div></div><span class='row'>${kind === 'quiz' ? `<button class='btn light' onclick='seedAttempts()'>Nạp lượt làm mẫu</button>` : ''}</span></div>
+  const head = `<section class='panel' aria-labelledby='h-an'><div class='row between' style='flex-wrap:wrap;gap:10px'><div><h2 id='h-an'>Phân tích đánh giá · ${esc(anName(c, kind, ai))}</h2><div class='muted' style='margin-top:4px'>Bảy mức hỗ trợ: chấm tự động bằng quy tắc (1–3) và chức năng AI hỗ trợ (4–7). Chạy cho cả lớp hoặc từng học sinh; mỗi kết quả và lượt làm đều có sẵn chức năng đi kèm.</div></div></div>
 <div class='row' style='margin:12px 0 0;flex-wrap:wrap;align-items:center;gap:10px'><div class='selectbox' style='max-width:420px'><label for='anlv'>Chức năng hỗ trợ (1–7)</label><select id='anlv' onchange='anSetLv("${kind}",this.value)'>${LVS.map((x, i) => `<option value='${i + 1}' ${lv === i + 1 ? 'selected' : ''}>${i + 1}. ${esc(x[0])}</option>`).join('')}</select></div></div>
 <div class='ai-bar' style='margin-top:10px'>${ic('spark',16)}<span>AI làm hết phần soạn thảo của mức ${lv} · ${esc(LVS[lv - 1][0])}; giáo viên xem rồi xác nhận.</span><span class='row' style='margin-left:auto'><button class='btn mini' data-noicon='1' onclick='anRunAi("${kind}",${ai})'>Chạy AI cho cả lớp</button></span></div>
 <div class='row' style='margin-top:10px;flex-wrap:wrap'><div class='selectbox' style='max-width:280px'><label for='anwho'>Phạm vi phân tích</label><select id='anwho' onchange='anSetWho(this.value)'><option value='class' ${anWho === 'class' ? 'selected' : ''}>Cả lớp (${nStu} học sinh có dữ liệu)</option>${c.students.map((s, si) => `<option value='${si}' ${anWho === String(si) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
@@ -87,26 +87,8 @@ ${lv === 4 ? `<button class='btn light' onclick='anBulkDraft("${kind}",${ai})'>T
 ${lv === 5 ? `<button class='btn light' onclick='anAcceptAll("${kind}",${ai})'>Chấp nhận toàn bộ điểm AI</button>` : ''}
 </div></section>`;
   if (!items.length) return head + `<section class='panel'><div class='empty'>${kind === 'quiz' ? 'Lớp chưa có bài kiểm tra nào có câu hỏi.' : 'Bài tập này không có bộ câu hỏi nên không có dữ liệu phân tích theo từng câu.'}</div></section>`;
-  if (!rows.length) return head + `<section class='panel'><div class='empty'>${all.length ? 'Học sinh đang chọn chưa có lượt làm nào.' : 'Chưa có lượt làm thật nào. Học sinh làm bài ở góc nhìn học sinh, hoặc nạp lượt làm mẫu để thử các mức phân tích.'}</div></section>`;
+  if (!rows.length) return head + `<section class='panel'><div class='empty'>${all.length ? 'Học sinh đang chọn chưa có lượt làm nào.' : 'Chưa có lượt làm nào. Học sinh cần làm bài trên hệ thống để hiển thị phân tích.'}</div></section>`;
   return head + anBody(c, kind, ai, rows, lv);
-}
-function simAns(c, q, ok, i) {
-  if (!isObj(q)) { const g = c.goals[q.objs[0]] || 'nội dung bài học'; return !ok ? 'Em chưa nhớ rõ nội dung này.' : i % 2 ? 'Theo em, ' + g.toLowerCase() + ' là nội dung quan trọng. Ví dụ, các máy tính trong phòng máy của trường được nối với nhau để chia sẻ dữ liệu.' : g + '.' }
-  if (q.type === 'MULTIPLE_CHOICE') { if (ok) return q.ans.slice(); const w = q.opts.findIndex((_, k) => !q.ans.includes(k)); return i % 2 ? [q.ans[0]] : q.ans.concat([w]) }
-  return ok ? q.ans : q.opts.length === 2 ? 1 - q.ans : (q.ans + 1 + i % 2) % q.opts.length;
-}
-function seedAttempts() {
-  const c = selected(); if (!owns(c)) return;
-  if (c.quiz.deleted || !c.quiz.qs.length) { toast('Lớp chưa có bài kiểm tra nào có câu hỏi.'); return }
-  let n = 0;
-  c.students.forEach((s, i) => {
-    if (s.atts.some(t => !t.seed) || s.att.used >= c.maxAtt || s.att.cur) return;
-    const m = sAvg(s) || .5, ans = {};
-    c.quiz.qs.forEach((x, k) => { ans[x.qid] = simAns(c, qOf(c, x.qid), ((i * 37 + k * 53 + 7) % 100) / 100 < m + .1, i) });
-    const t = { n: s.atts.length + 1, status: 'IN_PROGRESS', ans, start: simNow() };
-    s.atts.push(t); s.att.used++; s.att.cur = t; submitAttempt(c, s); n++;
-  });
-  render(); toast(n ? 'Đã nạp lượt làm mẫu cho ' + n + ' học sinh (câu tự luận đang chờ chấm).' : 'Mọi học sinh đã có lượt làm thật hoặc hết lượt.');
 }
 function insStu(){
   const s=me();let h='';if(!s)return h;

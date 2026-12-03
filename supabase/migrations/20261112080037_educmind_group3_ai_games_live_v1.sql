@@ -1,32 +1,10 @@
--- Nhóm 3 — AI, trò chơi, Realtime:
+-- Nhóm 3 — AI và Realtime (migration lịch sử):
 --   1) AI tạo câu hỏi nháp: RPC create_ai_request (hạn mức 5 lượt/ngày theo giờ Việt Nam),
 --      RPC run_ai_generation (bộ sinh mẫu chạy phía máy chủ, ghi vào ai_generation_outputs),
 --      RPC approve_ai_output (duyệt / sửa-và-duyệt → vào ngân hàng câu hỏi kèm mục tiêu).
 --      Bảng ai_generation_requests / ai_generation_outputs đã có từ educmind_lms_extended_features_v1.
---   2) Trò chơi ôn tập: bảng game_sessions lưu lịch sử các ván Nhanh / Đua tốc độ / Sinh tồn
---      (chơi bằng câu hỏi trắc nghiệm trong ngân hàng — không ảnh hưởng điểm chính thức).
---   3) Realtime: bảng notifications đã thuộc publication supabase_realtime; phần trình duyệt
+--   2) Realtime: bảng notifications đã thuộc publication supabase_realtime; phần trình duyệt
 --      tự đăng ký kênh và dự phòng tự nạp lại khi không có kết nối realtime.
-
-create table public.game_sessions(
-  id uuid primary key default gen_random_uuid(),
-  student_id uuid not null references public.profiles(id) on delete cascade,
-  course_id uuid not null references public.courses(id) on delete cascade,
-  mode text not null check(mode in ('BLITZ','RACE','SURVIVAL')),
-  source text not null default 'BANK',
-  question_count integer not null check(question_count>0),
-  correct_count integer not null check(correct_count>=0 and correct_count<=question_count),
-  score numeric(7,2) not null default 0,
-  duration_seconds integer not null check(duration_seconds>=0),
-  played_at timestamptz not null default now());
-create index game_sessions_course_idx on public.game_sessions(course_id);
-create index game_sessions_student_idx on public.game_sessions(student_id);
-alter table public.game_sessions enable row level security;
-create policy game_session_self_write on public.game_sessions for insert to authenticated
-  with check (student_id=auth.uid());
-create policy game_session_read on public.game_sessions for select to authenticated
-  using (student_id=auth.uid() or exists(select 1 from public.courses c where c.id=course_id and public.can_manage_course(c.id)));
-grant select,insert on public.game_sessions to authenticated;
 
 -- Gửi yêu cầu AI sinh câu hỏi (hạn mức 5 lượt/ngày của mỗi giáo viên, tính theo giờ Việt Nam).
 create function public.create_ai_request(p_lesson uuid, p_quantity integer, p_parameters jsonb default '{}')

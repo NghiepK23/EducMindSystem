@@ -6,7 +6,7 @@
 const LVS = [['Chấm trắc nghiệm tự động', 'R'], ['Thống kê điểm và phân tích câu trả lời sai', 'R'], ['Gắn lỗi với Learning Objective', 'R'], ['Tạo nhận xét tổng quan theo kết quả', 'AI'], ['AI hỗ trợ chấm tự luận theo rubric', 'AI'], ['AI phân tích lỗi lập luận chi tiết', 'AI'], ['Đề xuất bài tập cá nhân hóa từ lỗi', 'AI']];
 const RUB = [['Đúng trọng tâm mục tiêu', .5], ['Có giải thích hoặc ví dụ', .3], ['Trình bày đủ ý, mạch lạc', .2]];
 let anLvQ = 1, anLvA = 1, anWho = 'class';
-const lastAtt = s => { const a = (s.atts || []).filter(t => !t.seed && t.ans && t.sc); return a[a.length - 1] };
+const lastAtt = s => { const a = (s.atts || []).filter(t => t.ans && t.sc); return a[a.length - 1] };
 const ansTxt = (q, a) => a == null || a === '' ? '(bỏ trống)' : Array.isArray(a) ? (a.map(m => q.opts[m]).join('; ') || '(bỏ trống)') : isObj(q) ? (q.opts[a] || '(bỏ trống)') : String(a);
 const tr = a => '<tr>' + a.map(x => `<td>${x}</td>`).join('') + '</tr>';
 const tbl = (h, r) => `<div class='tablewrap' style='margin-top:12px'><table><thead><tr>${h.map(x => `<th scope='col'>${x}</th>`).join('')}</tr></thead><tbody>${r.join('')}</tbody></table></div>`;
@@ -26,7 +26,7 @@ function anRows(c, kind, ai) {
     if (c.quiz.deleted) return out;
     c.students.forEach((s, si) => s.atts.forEach((t, k) => {
       if (!t.ans || !t.sc) return;
-      out.push({ s, si, key: 'k' + k, tag: 'Lượt ' + t.n + (t.seed ? ' (mẫu)' : ''), status: t.status, total: t.total, max: qMax(c), sc: t.sc, ans: t.ans, fb: t.fb, store: t, cur: k === s.atts.length - 1, k });
+      out.push({ s, si, key: 'k' + k, tag: 'Lượt ' + t.n, status: t.status, total: t.total, max: qMax(c), sc: t.sc, ans: t.ans, fb: t.fb, store: t, cur: k === s.atts.length - 1, k });
     }));
     return out;
   }

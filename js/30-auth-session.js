@@ -1,7 +1,7 @@
 /* EducMind · js/30-auth-session.js
-   Quy tắc phiên đăng nhập: hết hạn khi không hoạt động, băm mật khẩu demo, mã đặt lại mật khẩu. */
+   Quy tắc phiên đăng nhập: hết hạn khi không hoạt động, băm mật khẩu, mã đặt lại mật khẩu. */
 /* ===== Đợt 8: thông báo (US-G03) và tài khoản (US-G01, G02, G04) ===== */
-const TEACHER='co.lan@educmind.vn',SESS_IDLE=30,PW_MIN=8,RESET_MIN=15,TOKS=[],MAIL=[],SNAP=new WeakMap();
+const SESS_IDLE=30,PW_MIN=8,RESET_MIN=15,TOKS=[],MAIL=[],SNAP=new WeakMap();
 function hashPw(p){let h=5381;for(let i=0;i<p.length;i++)h=((h<<5)+h+p.charCodeAt(i))>>>0;return 'h'+h.toString(16)}
 const acctName=()=>sess?((ACCT[sess.email]||{}).name||sess.email):'';
 const visClasses=()=>!sess?[]:role==='S'?classes.filter(x=>x.students.some(s=>s.email===sess.email)):classes.filter(x=>x.owner===sess.email);
@@ -22,4 +22,3 @@ function sendReset(email,first){
   MAIL.unshift({to:email,subject:first?'Đặt mật khẩu lần đầu cho tài khoản EducMind':'Đặt lại mật khẩu EducMind',raw});
 }
 const tokRec=()=>authTok?TOKS.find(t=>t.hash===hashPw(authTok)):null;
-/* quickList (tài khoản demo) đã gỡ bỏ. */

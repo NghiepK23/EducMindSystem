@@ -35,65 +35,26 @@ function dbAssignmentLockedLesson(d, a) {
 }
 let DB_ASSIGNMENT_FLOW = null;
 let DB_ASSIGNMENT_REVIEW = null;
-let DB_ASSIGNMENT_TIMER = null;
 const DB_ASSIGNMENT_GAMES = {
-  RACE: { title: 'Kéo co tri thức', icon: '🪢', tag: 'Đua theo chặng', description: 'Trả lời từng câu để đưa đội em tiến gần vạch đích.' },
-  SURVIVAL: { title: 'Sinh tồn tri thức', icon: '🏝️', tag: 'Khám phá bản đồ', description: 'Khám phá các trạm trên bản đồ qua từng câu hỏi.' },
-  BLITZ: { title: 'Combo chớp nhoáng', icon: '⚡', tag: 'Bứt tốc với đồng hồ', description: 'Bứt tốc qua từng câu và theo dõi thời gian luyện tập.' },
+  MILLIONAIRE: { title: 'Ai là triệu phú?', icon: '💰', description: 'Chinh phục từng câu hỏi, chốt đáp án và tiến tới câu cuối cùng.' },
 };
-function dbAssignmentStopTimer() {
-  if (DB_ASSIGNMENT_TIMER == null) return;
-  clearInterval(DB_ASSIGNMENT_TIMER);
-  DB_ASSIGNMENT_TIMER = null;
-}
 function dbAssignmentSoundButton() {
-  const on = DbSfx.enabled;
+  const on = DbSfx.assignmentEnabled;
   return `<button type="button" class="btn light mini db-assignment-game-sound" data-noicon="1" data-act="assignmentToggleSound" aria-pressed="${on}">${on ? '🔊 Âm thanh: Bật' : '🔇 Âm thanh: Tắt'}</button>`;
 }
-function dbAssignmentStartTimer() {
-  dbAssignmentStopTimer();
-  const flow = DB_ASSIGNMENT_FLOW;
-  if (!flow || !flow.started || flow.mode !== 'BLITZ') return;
-  if (!Number.isFinite(flow.startedAt)) flow.startedAt = Date.now();
-  const tick = () => {
-    const timer = document.getElementById('db-assignment-blitz-timer');
-    if (!timer || DB_ASSIGNMENT_FLOW !== flow || !flow.started) return dbAssignmentStopTimer();
-    const elapsed = Math.floor((Date.now() - flow.startedAt) / 1000);
-    timer.textContent = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
-  };
-  tick();
-  DB_ASSIGNMENT_TIMER = setInterval(tick, 1000);
-}
-function dbAssignmentModeHud(mode, total, answered, startedAt) {
-  const progress = Math.round(answered / Math.max(1, total) * 100);
-  const marker = Math.max(4, Math.min(96, progress));
-  const track = (icon, className = '') => `<div class="db-assignment-mode-track ${className}" id="db-assignment-game-track"><span style="width:${progress}%"></span><b id="db-assignment-game-marker" style="left:${marker}%" aria-hidden="true">${icon}</b></div>`;
-  if (mode === 'SURVIVAL') {
-    const landmarks = ['🏝️', '🌊', '⛺', '🗺️', '🏆'].map((icon, i) => `<span class="db-assignment-survival-landmark" style="left:${i * 25}%" aria-hidden="true">${icon}</span>`).join('');
-    return `<div class="db-assignment-mode-hud db-assignment-mode-hud-survival">
-      <div class="db-assignment-mode-hud-copy"><b>🗺️ HÀNH TRÌNH ĐẢO</b><span id="db-assignment-game-progress-label">Đã khám phá ${answered} / ${total} trạm</span></div>
-      <div class="db-assignment-survival-route"><div class="db-assignment-mode-track" id="db-assignment-game-track"><span style="width:${progress}%"></span>${landmarks}<b id="db-assignment-game-marker" style="left:${marker}%" aria-hidden="true">🛶</b></div></div>
-    </div>`;
-  }
-  if (mode === 'BLITZ') {
-    const elapsed = Number.isFinite(startedAt) ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
-    const time = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
-    return `<div class="db-assignment-mode-hud db-assignment-mode-hud-blitz">
-      <div class="db-assignment-blitz-clock"><span aria-hidden="true">⏱️</span><div><time id="db-assignment-blitz-timer">${time}</time><small>THỜI GIAN LUYỆN</small></div></div>
-      <div class="db-assignment-blitz-label"><b>⚡ BỨT TỐC</b><small>Không giới hạn thời gian</small></div>
-      <div class="db-assignment-blitz-track" id="db-assignment-game-track"><span style="width:${progress}%"></span></div>
-    </div>`;
-  }
-  return `<div class="db-assignment-mode-hud db-assignment-mode-hud-race">
-    <div class="db-assignment-mode-hud-copy"><b>🚦 ĐƯỜNG ĐUA TRI THỨC</b><span id="db-assignment-game-progress-label">Đã hoàn thành ${answered} / ${total} chặng</span></div>
-    <div class="db-assignment-race-lane"><span aria-hidden="true">🚦</span>${track('🏃', 'db-assignment-race-track')}<span aria-hidden="true">🏁</span></div>
-  </div>`;
+function dbAssignmentMillionaireLadder(total, current, feedback) {
+  return `<ol class="db-millionaire-ladder" aria-label="Tiến độ chinh phục câu hỏi">${Array.from({ length: total }, (_, i) => {
+    const result = feedback && feedback[i];
+    return `<li class="${i === current ? 'current' : result ? 'completed' : ''}"${i === current ? ' aria-current="step"' : ''}>
+      <span>${i + 1}</span><small>Câu ${i + 1}</small>${result ? `<b aria-label="${result.correct === true ? 'Đúng' : result.correct === false ? 'Sai' : 'Đã chốt'}">${result.correct === true ? '✓' : result.correct === false ? '×' : '•'}</b>` : ''}
+    </li>`;
+  }).join('')}</ol>`;
 }
 
 DB_PAGES.assignments = {
   title: 'Bài tập',
   sub: () => (dbIsTeacher() ? 'Tạo bài có câu hỏi, theo dõi bài nộp và chấm điểm.' : 'Bài tập giáo viên đã giao cho lớp.'),
-  leave() { dbAssignmentStopTimer(); DB_ASSIGNMENT_FLOW = null; DB_ASSIGNMENT_REVIEW = null; },
+  leave() { DbSfx.stopAssignmentMusic(); DB_ASSIGNMENT_FLOW = null; DB_ASSIGNMENT_REVIEW = null; },
   async load() {
     const content = await dbLoadContent();
     const activeAssignments = DB.course ? await dbCall(EducMindDB.listAssignments(DB.course.id)) : [];
@@ -384,21 +345,21 @@ DB_ACT.assignmentImportPreview = async (el) => {
   const form = el.form, preview = form && form.querySelector('#db-af-file-preview');
   const file = el.files && el.files[0];
   if (!preview) return;
-  const revision = String((Number(form.dataset.importPreviewRevision) || 0) + 1);
-  form.dataset.importPreviewRevision = revision;
+  const previewSequence = String((Number(form.dataset.importPreviewSequence) || 0) + 1);
+  form.dataset.importPreviewSequence = previewSequence;
   if (!file) { preview.textContent = 'Chưa chọn tệp.'; return; }
   const lessonId = form.querySelector('#db-af-lesson')?.value;
   preview.textContent = 'Đang đọc tệp…';
   const result = await dbReadQuestionImport(file, lessonId);
-  if (form.dataset.importPreviewRevision !== revision || form.querySelector('#db-af-file')?.files?.[0] !== file) return;
-  const sample = result.parsed.slice(0, 3).map((x, i) => `${i + 1}. ${x.row.content}`).join(' · ');
+  if (form.dataset.importPreviewSequence !== previewSequence || form.querySelector('#db-af-file')?.files?.[0] !== file) return;
+  const previewRows = result.parsed.slice(0, 3).map((x, i) => `${i + 1}. ${x.row.content}`).join(' · ');
   const objectiveWarnings = [
     result.unknownCodes.length ? `Không nhận diện mã mục tiêu: ${result.unknownCodes.join(', ')}.` : '',
     result.ambiguousCodes.length ? `Mã mục tiêu trùng giữa nhiều bài học, hãy điền đúng tên bài học trong tệp để phân giải: ${result.ambiguousCodes.join(', ')}.` : '',
     result.unknownLessons.length ? `Không nhận diện bài học: ${result.unknownLessons.join(', ')}.` : '',
     result.ambiguousLessons.length ? `Tên bài học trùng, không thể phân giải: ${result.ambiguousLessons.join(', ')}.` : '',
   ].filter(Boolean).join(' ');
-  preview.textContent = `Đọc được ${result.parsed.length} câu${result.skipped.length ? `; bỏ qua ${result.skipped.length} dòng lỗi` : ''}.${sample ? ` Ví dụ: ${sample}` : ''}${objectiveWarnings ? ' ' + objectiveWarnings : ''}`;
+  preview.textContent = `Đọc được ${result.parsed.length} câu${result.skipped.length ? `; bỏ qua ${result.skipped.length} dòng lỗi` : ''}.${previewRows ? ` Ví dụ: ${previewRows}` : ''}${objectiveWarnings ? ' ' + objectiveWarnings : ''}`;
   form.dataset.importFileName = file.name;
   form.dataset.importFileSize = String(file.size);
   form.dataset.importFileModified = String(file.lastModified);
@@ -878,15 +839,24 @@ function dbAssignmentStudentList(d) {
 function dbAssignmentStudentQuestions(d, submission, editable, presentation) {
   const questions = d.studentQuestions || [];
   if (!questions.length) return '';
-  const mode = presentation && presentation.mode || 'RACE';
+  const mode = 'MILLIONAIRE';
   const submitLabel = submission ? 'Nộp lại' : 'Nộp bài';
   const step = presentation && Number.isInteger(presentation.index) ? presentation.index : 0;
   const current = Math.max(0, Math.min(questions.length - 1, step));
   const answers = dbById((d.assignmentAnswers || []).filter((x) => submission && x.submission_id === submission.id).map((x) => ({ ...x, id: x.question_id })));
-  const answered = questions.filter((q) => !dbAssignmentAnswerBlank(answers[q.question_id] && answers[q.question_id].answer_content)).length;
-  const game = DB_ASSIGNMENT_GAMES[mode] || DB_ASSIGNMENT_GAMES.RACE;
+  if (editable && presentation.answers) {
+    Object.entries(presentation.answers).forEach(([questionId, answer_content]) => {
+      answers[questionId] = { ...(answers[questionId] || {}), answer_content };
+    });
+  }
+  const feedback = editable && presentation.feedback || {};
+  const answered = editable
+    ? Object.keys(feedback).length
+    : questions.filter((q) => !dbAssignmentAnswerBlank(answers[q.question_id] && answers[q.question_id].answer_content)).length;
+  const game = DB_ASSIGNMENT_GAMES[mode] || DB_ASSIGNMENT_GAMES.MILLIONAIRE;
   const items = questions.map((q, i) => {
     const saved = answers[q.question_id], answer = saved ? saved.answer_content : null, options = Array.isArray(q.options) ? q.options : [], name = 'db-asg-' + q.question_id;
+    const result = feedback[i], locked = editable && !!result;
     const hasAnswer = !dbAssignmentAnswerBlank(answer);
     let response, questionContent = h(q.content);
     if (!editable) {
@@ -929,84 +899,67 @@ function dbAssignmentStudentQuestions(d, submission, editable, presentation) {
         ? `<p class="db-assignment-answer-grade"><b>Điểm câu:</b> ${dbNum(saved.score)} / ${dbNum(q.weight)}${saved.feedback ? ` · ${h(saved.feedback)}` : ''}</p>`
         : `<p class="muted db-assignment-answer-grade">${DB_QAUTO.includes(q.kind) ? 'Đang chờ hệ thống chấm câu này.' : 'Đang chờ giáo viên chấm câu này.'}</p>`
       : '';
-    return `<fieldset class="field db-question db-assignment-game-question${hasAnswer ? ' answered' : ''}" data-game-question="${i}" tabindex="-1" ${i !== current ? 'hidden' : ''}><legend><span class="db-assignment-q-number">${String(i + 1).padStart(2, '0')}</span><span><b>Câu ${i + 1}</b><small>${h(DB_QKIND[q.kind] || q.kind)}</small></span></legend><div class="db-prose">${questionContent}</div><div class="db-answers">${response}</div>${grade}</fieldset>`;
+    const feedbackHtml = result
+      ? `<div class="db-millionaire-feedback ${result.correct === true ? 'correct' : result.correct === false ? 'incorrect' : 'manual'}" role="status">
+          <b>${result.correct === true ? 'Chính xác! Em đã vượt qua câu hỏi.' : result.correct === false ? 'Chưa chính xác. Hãy ghi nhớ cho lần sau nhé.' : 'Đã ghi nhận câu trả lời.'}</b>
+        </div>`
+      : '';
+    return `<fieldset class="field db-question db-assignment-game-question${hasAnswer ? ' answered' : ''}${result ? result.correct === true ? ' answer-correct' : result.correct === false ? ' answer-incorrect' : '' : ''}" data-game-question="${i}" tabindex="-1" ${locked ? 'disabled' : ''} ${i !== current ? 'hidden' : ''}><legend><span class="db-assignment-q-number">${String(i + 1).padStart(2, '0')}</span><span><b>Câu ${i + 1}</b><small>${h(DB_QKIND[q.kind] || q.kind)}</small></span></legend><div class="db-prose">${questionContent}</div><div class="db-answers">${response}</div>${feedbackHtml}${grade}</fieldset>`;
   }).join('');
   const progress = Math.round(answered / questions.length * 100);
   const progressHeader = `<div class="db-assignment-game-progress">
     <div class="db-assignment-game-progress-head">
-      <div class="db-assignment-game-progress-mode"><span aria-hidden="true">${editable ? game.icon : '📖'}</span><div><b>${editable ? h(game.title) : 'Xem lại bài làm'}</b><small>${editable ? h(game.description) : 'Chọn câu hỏi để xem câu trả lời đã nộp.'}</small></div></div>
-      <div class="db-assignment-game-progress-stats"><span class="db-assignment-game-position" id="db-assignment-game-position" aria-live="polite">Câu ${current + 1} / ${questions.length}</span><span id="db-assignment-game-answered">Đã trả lời ${answered} / ${questions.length}</span></div>
+      <div class="db-assignment-game-progress-mode"><span aria-hidden="true">${editable ? game.icon : '📖'}</span><div><b>${editable ? h(game.title) : 'Xem lại bài làm'}</b><small>${editable ? 'Mỗi đáp án chỉ được chốt một lần.' : 'Chọn câu hỏi để xem câu trả lời đã nộp.'}</small></div></div>
+      <div class="db-assignment-game-progress-stats"><span class="db-assignment-game-position" id="db-assignment-game-position" aria-live="polite">Câu ${current + 1} / ${questions.length}</span><span id="db-assignment-game-answered">${editable ? 'Đã chốt' : 'Đã trả lời'} ${answered} / ${questions.length}</span></div>
     </div>
-    ${editable ? dbAssignmentModeHud(mode, questions.length, answered, presentation && presentation.startedAt) : `<div class="db-assignment-game-track"><span style="width:${progress}%"></span></div>`}
+    ${editable ? dbAssignmentMillionaireLadder(questions.length, current, feedback) : `<div class="db-assignment-game-track"><span style="width:${progress}%"></span></div>`}
   </div>`;
-  const jumpAction = editable ? 'assignmentGameJump' : 'assignmentReviewJump';
-  const questionNav = questions.length > 1 ? `<div class="db-assignment-question-nav" role="group" aria-label="Đi đến câu hỏi">${questions.map((q, i) => {
+  const questionNav = !editable && questions.length > 1 ? `<div class="db-assignment-question-nav" role="group" aria-label="Đi đến câu hỏi">${questions.map((q, i) => {
     const hasAnswer = !dbAssignmentAnswerBlank(answers[q.question_id] && answers[q.question_id].answer_content);
-    return `<button type="button" class="db-assignment-question-jump${i === current ? ' current' : ''}${hasAnswer ? ' answered' : ''}" data-act="${jumpAction}" data-index="${i}" data-question-index="${i}" aria-label="Câu ${i + 1}, ${hasAnswer ? 'đã trả lời' : 'chưa trả lời'}"${i === current ? ' aria-current="step"' : ''}>${i + 1}</button>`;
+    return `<button type="button" class="db-assignment-question-jump${i === current ? ' current' : ''}${hasAnswer ? ' answered' : ''}" data-act="assignmentReviewJump" data-index="${i}" data-question-index="${i}" aria-label="Câu ${i + 1}, ${hasAnswer ? 'đã trả lời' : 'chưa trả lời'}"${i === current ? ' aria-current="step"' : ''}>${i + 1}</button>`;
   }).join('')}</div>` : '';
-  const stepAction = editable ? 'assignmentGameStep' : 'assignmentReviewStep';
-  const nextLabel = !editable ? 'Câu tiếp theo →' : mode === 'RACE' ? 'Kéo dây →' : mode === 'SURVIVAL' ? 'Sang trạm →' : 'Bứt tốc →';
   const isLastQuestion = current === questions.length - 1;
-  const nav = questions.length > 1 || editable
-    ? `<div class="db-assignment-game-nav"><button type="button" class="btn light" data-act="${stepAction}" data-dir="-1" ${current === 0 ? 'disabled' : ''}>← Trước</button><span class="muted">${editable ? '<kbd>←</kbd> <kbd>→</kbd> chuyển câu · <kbd>1–4</kbd> / <kbd>A–D</kbd> chọn đáp án · <kbd>Enter</kbd> sang câu' : '<kbd>←</kbd> <kbd>→</kbd> chuyển câu · Chọn số câu để xem nhanh.'}</span>${editable
-      ? `<button type="button" class="btn" data-act="${stepAction}" data-dir="1" ${isLastQuestion ? 'hidden disabled' : ''}>${nextLabel}</button><button type="submit" class="btn db-assignment-submit-inline" ${isLastQuestion ? '' : 'hidden'}>${submitLabel}</button>`
-      : `<button type="button" class="btn" data-act="${stepAction}" data-dir="1" ${isLastQuestion ? 'disabled' : ''}>${nextLabel}</button>`}</div>`
-    : '';
+  const hasCheckedCurrent = !!feedback[current];
+  const nav = editable
+    ? `<div class="db-millionaire-actions">${hasCheckedCurrent
+        ? isLastQuestion
+          ? `<button type="submit" class="btn db-assignment-submit-inline">${submitLabel}</button>`
+          : `<button type="button" class="btn db-assignment-game-start" data-act="assignmentGameStep" data-dir="1">Câu tiếp theo ${ic('arrow', 17)}</button>`
+        : `<button type="button" class="btn db-assignment-game-start" data-act="assignmentCheckAnswer">Chốt đáp án ${ic('check', 17)}</button>`}
+      </div>`
+    : questions.length > 1
+      ? `<div class="db-assignment-game-nav"><button type="button" class="btn light" data-act="assignmentReviewStep" data-dir="-1" ${current === 0 ? 'disabled' : ''}>← Câu trước</button><span class="muted">Câu ${current + 1} / ${questions.length}</span><button type="button" class="btn" data-act="assignmentReviewStep" data-dir="1" ${isLastQuestion ? 'disabled' : ''}>Câu tiếp theo →</button></div>`
+      : '';
   return `<div class="db-assignment-questions db-assignment-game" data-mode="${h(mode)}" data-editable="${editable}">
     ${progressHeader}${questionNav}
     <div class="db-assignment-game-questions">${items}</div>${nav}
   </div>`;
 }
-function dbAssignmentStudentGamePicker(d, a, questions, flow) {
-  const selected = flow && flow.mode || 'RACE';
-  const cards = Object.entries(DB_ASSIGNMENT_GAMES).map(([id, game]) => `
-    <button type="button" class="db-assignment-game-choice db-assignment-game-choice-${id}${selected === id ? ' chosen' : ''}" aria-pressed="${selected === id}" data-act="assignmentPickMode" data-id="${h(a.id)}" data-mode="${id}">
-      <span class="db-assignment-game-icon db-assignment-game-icon-${id}" aria-hidden="true">${game.icon}</span>
-      <span class="db-assignment-game-copy"><b>${game.title}</b><small>${game.description}</small><em>${game.tag}</em></span>
-      <span class="db-assignment-game-radio" aria-hidden="true">${selected === id ? '✓' : ''}</span>
-    </button>`).join('');
-  return `<div class="db-assignment-game-picker">
-    <section class="panel db-assignment-game-picker-main" aria-labelledby="db-h-game-picker">
-      <header class="db-assignment-game-hero">
-        <span class="db-assignment-game-kicker">NHIỆM VỤ HỌC TẬP · ${questions.length} CÂU · ${dbNum(a.max_score)} ĐIỂM</span>
-        <h2 id="db-h-game-picker">Chọn cách luyện tập</h2>
-        <p>Chọn thử thách phù hợp với em. Mỗi câu trả lời đều được ghi nhận trong bài tập.</p>
-      </header>
-      <div class="db-assignment-game-picker-body">
-        <div class="db-assignment-game-picker-heading"><div><h3>Chọn trò chơi</h3><p>Mỗi lựa chọn thay đổi cách hiển thị câu hỏi, không đổi nội dung bài tập.</p></div><span>BƯỚC 1 / 2</span></div>
-        <div class="db-assignment-game-choice-list" role="group" aria-label="Chọn cách luyện tập">${cards}</div>
-        <div class="db-assignment-game-picker-actions">
-          ${dbBtn('Quay lại danh sách', 'go', { page: 'assignments' }, 'light')}
-          ${dbAssignmentSoundButton()}
-          <button type="button" class="btn db-assignment-game-start" data-act="assignmentGameStart" ${questions.length ? '' : 'disabled'}>Bắt đầu ${DB_ASSIGNMENT_GAMES[selected].title} ${ic('arrow', 17)}</button>
-        </div>
-      </div>
-    </section>
-  </div>`;
+function dbAssignmentMillionaireIntro(a, questions) {
+  return `<section class="panel db-millionaire-intro" aria-labelledby="db-h-millionaire-intro">
+    <span class="db-assignment-game-kicker">NHIỆM VỤ HỌC TẬP · ${questions.length} CÂU · ${dbNum(a.max_score)} ĐIỂM</span>
+    <div class="db-millionaire-intro-copy"><span aria-hidden="true">💰</span><div><h2 id="db-h-millionaire-intro">Ai là triệu phú?</h2>
+      <p>Chinh phục lần lượt từng câu hỏi. Khi đã chốt đáp án, em sẽ nhận phản hồi rồi tiến tới câu tiếp theo.</p></div></div>
+    <div class="db-millionaire-intro-actions">${dbBtn('Quay lại danh sách', 'go', { page: 'assignments' }, 'light')}${dbAssignmentSoundButton()}
+      <button type="button" class="btn db-assignment-game-start" data-act="assignmentGameStart" ${questions.length ? '' : 'disabled'}>Bắt đầu chơi ${ic('arrow', 17)}</button>
+    </div>
+  </section>`;
 }
 DB_ACT.assignmentToggleSound = () => {
-  const on = DbSfx.toggle();
-  document.querySelectorAll('.db-assignment-game-sound, .db-game-sound').forEach((button) => {
+  const on = DbSfx.toggleAssignment();
+  document.querySelectorAll('.db-assignment-game-sound').forEach((button) => {
     button.setAttribute('aria-pressed', String(on));
     button.textContent = on ? '🔊 Âm thanh: Bật' : '🔇 Âm thanh: Tắt';
   });
 };
-DB_ACT.assignmentPickMode = (el) => {
-  const mode = el.dataset.mode;
-  if (!DB_ASSIGNMENT_GAMES[mode]) return;
-  dbAssignmentStopTimer();
-  DbSfx.play('click');
-  DB_ASSIGNMENT_FLOW = { assignmentId: el.dataset.id, mode, started: false, index: 0 };
-  render();
-};
 DB_ACT.assignmentGameStart = () => {
   if (!DB_ASSIGNMENT_FLOW) return;
-  DbSfx.play('click');
+  DbSfx.playAssignment('click');
   DB_ASSIGNMENT_FLOW.started = true;
   DB_ASSIGNMENT_FLOW.index = 0;
-  DB_ASSIGNMENT_FLOW.startedAt = Date.now();
+  DB_ASSIGNMENT_FLOW.feedback = {};
+  DbSfx.startAssignmentMusic();
   render();
-  dbAssignmentStartTimer();
   document.querySelector('.db-assignment-game[data-editable="true"] [data-game-question="0"]')?.focus({ preventScroll: true });
 };
 function dbAssignmentShowQuestion(root, next, state, editable) {
@@ -1044,19 +997,30 @@ function dbAssignmentShowQuestion(root, next, state, editable) {
   question.focus({ preventScroll: true });
 }
 DB_ACT.assignmentGameStep = (el) => {
-  const root = el.closest('.db-assignment-game');
-  if (DB_ASSIGNMENT_FLOW && root) {
-    DbSfx.play('click');
-    dbAssignmentShowQuestion(root, DB_ASSIGNMENT_FLOW.index + Number(el.dataset.dir), DB_ASSIGNMENT_FLOW, true);
-  }
+  const flow = DB_ASSIGNMENT_FLOW, questions = DB.data.studentQuestions || [];
+  if (!flow || !flow.feedback[flow.index] || flow.index >= questions.length - 1) return;
+  flow.index++;
+  DbSfx.playAssignment('click');
+  render();
+  document.querySelector(`[data-game-question="${flow.index}"]`)?.focus({ preventScroll: true });
 };
-DB_ACT.assignmentGameJump = (el) => {
-  const root = el.closest('.db-assignment-game');
-  if (DB_ASSIGNMENT_FLOW && root) {
-    DbSfx.play('click');
-    dbAssignmentShowQuestion(root, Number(el.dataset.index), DB_ASSIGNMENT_FLOW, true);
-  }
-};
+DB_ACT.assignmentCheckAnswer = (el) => dbRun(el, async () => {
+  const flow = DB_ASSIGNMENT_FLOW, form = el.closest('form'), questions = DB.data.studentQuestions || [];
+  if (!flow || !form || !flow.started) throw new Error('Không tìm thấy lượt làm bài đang mở.');
+  if (flow.feedback[flow.index]) return false;
+  const q = questions[flow.index];
+  if (!q) throw new Error('Không tìm thấy câu hỏi hiện tại.');
+  const answers = dbReadAssignmentAnswers(form, questions);
+  const answer = answers[q.question_id];
+  if (dbAssignmentAnswerBlank(answer)) throw new Error('Hãy trả lời câu hỏi trước khi chốt đáp án.');
+  const correct = await dbCall(EducMindDB.checkAssignmentAnswer(flow.assignmentId, q.question_id, answer));
+  flow.answers = answers;
+  flow.feedback[flow.index] = { correct: typeof correct === 'boolean' ? correct : null };
+  DbSfx.playAssignment(correct === true ? 'right' : correct === false ? 'wrong' : 'click');
+  render();
+  document.querySelector(`[data-game-question="${flow.index}"]`)?.focus({ preventScroll: true });
+  return false;
+});
 DB_ACT.assignmentReviewStep = (el) => {
   const root = el.closest('.db-assignment-game');
   if (DB_ASSIGNMENT_REVIEW && root) dbAssignmentShowQuestion(root, DB_ASSIGNMENT_REVIEW.index + Number(el.dataset.dir), DB_ASSIGNMENT_REVIEW, false);
@@ -1065,15 +1029,20 @@ DB_ACT.assignmentReviewJump = (el) => {
   const root = el.closest('.db-assignment-game');
   if (DB_ASSIGNMENT_REVIEW && root) dbAssignmentShowQuestion(root, Number(el.dataset.index), DB_ASSIGNMENT_REVIEW, false);
 };
+DB_ACT.assignmentExitGame = () => {
+  DbSfx.stopAssignmentMusic();
+  DB_ASSIGNMENT_FLOW = null;
+  return dbGo('assignments', {});
+};
 DB_ACT.assignmentEditSubmitted = (el) => {
   if (!DB_ASSIGNMENT_FLOW || DB_ASSIGNMENT_FLOW.assignmentId !== el.dataset.id || !DB_ASSIGNMENT_FLOW.submitted) return;
   DB_ASSIGNMENT_FLOW.submitted = false;
   DB_ASSIGNMENT_FLOW.started = true;
   DB_ASSIGNMENT_FLOW.index = 0;
-  DB_ASSIGNMENT_FLOW.startedAt = Date.now();
+  DB_ASSIGNMENT_FLOW.feedback = {};
   DB_ASSIGNMENT_REVIEW = null;
+  DbSfx.startAssignmentMusic();
   render();
-  dbAssignmentStartTimer();
   document.querySelector('.db-assignment-game[data-editable="true"] [data-game-question="0"]')?.focus({ preventScroll: true });
 };
 document.addEventListener('keydown', (ev) => {
@@ -1102,14 +1071,11 @@ document.addEventListener('keydown', (ev) => {
   }
   if (editable && key === 'enter') {
     if (target && target.closest && target.closest('a,button')) return;
-    const next = root.querySelector('.db-assignment-game-nav [data-dir="1"]');
-    if (next && !next.disabled && !next.hidden) {
-      ev.preventDefault();
-      next.click();
-    }
+    const action = root.querySelector('.db-millionaire-actions [data-act]');
+    if (action) { ev.preventDefault(); action.click(); }
     return;
   }
-  if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+  if (editable || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return;
   const direction = ev.key === 'ArrowLeft' ? -1 : 1;
   const next = state.index + direction;
   const questions = root.querySelectorAll('[data-game-question]');
@@ -1118,32 +1084,22 @@ document.addEventListener('keydown', (ev) => {
   dbAssignmentShowQuestion(root, next, state, editable);
 });
 DB_ACT.assignmentAnswerChanged = (el) => {
-  if (el.type === 'radio' || el.type === 'checkbox') DbSfx.play('click');
+  if (el.type === 'radio' || el.type === 'checkbox') DbSfx.playAssignment('click');
   const form = el.closest('form'), root = form && form.querySelector('.db-assignment-game');
   if (!form || !root) return;
   const answers = dbReadAssignmentAnswers(form, DB.data.studentQuestions || []);
   const questions = DB.data.studentQuestions || [];
-  const answered = Object.values(answers).filter((value) => !dbAssignmentAnswerBlank(value)).length;
+  if (DB_ASSIGNMENT_FLOW) DB_ASSIGNMENT_FLOW.answers = answers;
+  const answered = Object.keys(DB_ASSIGNMENT_FLOW && DB_ASSIGNMENT_FLOW.feedback || {}).length;
   const count = root.querySelector('#db-assignment-game-answered'), track = root.querySelector('#db-assignment-game-track > span');
-  if (count) count.textContent = `Đã trả lời ${answered} / ${questions.length}`;
+  if (count) count.textContent = `Đã chốt ${answered} / ${questions.length}`;
   const progress = Math.round(answered / Math.max(1, questions.length) * 100);
   if (track) track.style.width = progress + '%';
-  const marker = root.querySelector('#db-assignment-game-marker');
-  if (marker) marker.style.left = Math.max(4, Math.min(96, progress)) + '%';
-  const label = root.querySelector('#db-assignment-game-progress-label');
-  if (label) label.textContent = root.dataset.mode === 'SURVIVAL'
-    ? `Đã khám phá ${answered} / ${questions.length} trạm`
-    : `Đã hoàn thành ${answered} / ${questions.length} chặng`;
   root.querySelectorAll('[data-game-question]').forEach((question, i) => {
     const q = questions[i];
     if (!q) return;
     const hasAnswer = !dbAssignmentAnswerBlank(answers[q.question_id]);
     question.classList.toggle('answered', hasAnswer);
-    const jump = root.querySelector(`[data-question-index="${i}"]`);
-    if (jump) {
-      jump.classList.toggle('answered', hasAnswer);
-      jump.setAttribute('aria-label', `Câu ${i + 1}, ${hasAnswer ? 'đã trả lời' : 'chưa trả lời'}`);
-    }
   });
 };
 function dbReadAssignmentAnswers(form, questions) {
@@ -1181,26 +1137,38 @@ function dbAssignmentStudentDetail(d, a) {
     ? dbBtn('Xóa bài nộp', 'deleteUngradedSubmission', { id: s.id }, 'light danger-soft')
     : '';
   const questions = d.studentQuestions || [];
-  if (DB_ASSIGNMENT_FLOW && DB_ASSIGNMENT_FLOW.assignmentId !== a.id) DB_ASSIGNMENT_FLOW = null;
+  if (DB_ASSIGNMENT_FLOW && DB_ASSIGNMENT_FLOW.assignmentId !== a.id) {
+    DbSfx.stopAssignmentMusic();
+    DB_ASSIGNMENT_FLOW = null;
+  }
   if (DB_ASSIGNMENT_REVIEW && DB_ASSIGNMENT_REVIEW.assignmentId !== a.id) DB_ASSIGNMENT_REVIEW = null;
   if ((graded || w === 'CLOSED') && !DB_ASSIGNMENT_REVIEW) DB_ASSIGNMENT_REVIEW = { assignmentId: a.id, index: 0 };
   if (DB_ASSIGNMENT_REVIEW && questions.length) DB_ASSIGNMENT_REVIEW.index = Math.max(0, Math.min(questions.length - 1, Number.isInteger(DB_ASSIGNMENT_REVIEW.index) ? DB_ASSIGNMENT_REVIEW.index : 0));
-  const canChooseGame = !dbIsTeacher() && !deleted && !graded && w !== 'CLOSED' && !lockedExistingWork && questions.length > 0;
-  if (canChooseGame && !DB_ASSIGNMENT_FLOW) {
-    DB_ASSIGNMENT_FLOW = { assignmentId: a.id, mode: 'RACE', started: false, index: 0 };
+  const canPlayAssignment = !dbIsTeacher() && !deleted && !graded && w !== 'CLOSED' && !lockedExistingWork && questions.length > 0;
+  if (canPlayAssignment && !DB_ASSIGNMENT_FLOW) {
+    const savedAnswers = (d.assignmentAnswers || []).filter((x) => s && x.submission_id === s.id);
+    DB_ASSIGNMENT_FLOW = {
+      assignmentId: a.id,
+      mode: 'MILLIONAIRE',
+      started: false,
+      index: 0,
+      answers: Object.fromEntries(savedAnswers.map((x) => [x.question_id, x.answer_content])),
+      feedback: {},
+    };
   }
-  const flow = canChooseGame ? DB_ASSIGNMENT_FLOW : null;
+  const flow = canPlayAssignment ? DB_ASSIGNMENT_FLOW : null;
   const justSubmitted = !!(s && flow && flow.submitted);
   if (justSubmitted && !DB_ASSIGNMENT_REVIEW) DB_ASSIGNMENT_REVIEW = { assignmentId: a.id, index: 0 };
   if (flow && !flow.started && !flow.submitted) {
+    DbSfx.stopAssignmentMusic();
     return `<section class="panel db-assignment-detail-head" aria-labelledby="db-h-sd">
         <div class="row between"><div><h2 id="db-h-sd">${h(a.title)}</h2><p class="lead">${dbSubmissionPill(a, s)}${s ? ' · nộp lúc ' + dbDateTime(s.submitted_at) + (s.is_edited ? ' (đã sửa)' : '') : ''}</p></div><div class="row">${deleteBtn}${dbBtn('Về danh sách', 'go', { page: 'assignments' }, 'light')}</div></div>
         ${dbAssignmentFacts(d, a)}
       </section>
-      ${dbAssignmentStudentGamePicker(d, a, questions, flow)}`;
+      ${dbAssignmentMillionaireIntro(a, questions)}`;
   }
   const detailHeader = flow && flow.started
-    ? `<section class="db-assignment-playing-head"><div><span class="db-assignment-game-kicker">ĐANG LÀM BÀI · ${h(DB_ASSIGNMENT_GAMES[flow.mode]?.title || DB_ASSIGNMENT_GAMES.RACE.title)}</span><h2>${h(a.title)}</h2></div><div class="row">${dbAssignmentSoundButton()}${dbBtn('Về danh sách', 'go', { page: 'assignments' }, 'light')}</div></section>`
+    ? `<section class="db-assignment-playing-head"><div><span class="db-assignment-game-kicker">ĐANG CHƠI · AI LÀ TRIỆU PHÚ?</span><h2>${h(a.title)}</h2></div><div class="row">${dbAssignmentSoundButton()}<button type="button" class="btn light" data-act="assignmentExitGame">Về danh sách</button></div></section>`
     : `<section class="panel" aria-labelledby="db-h-sd">
         <div class="row between"><div><h2 id="db-h-sd">${h(a.title)}</h2><p class="lead">${dbSubmissionPill(a, s)}${s ? ' · nộp lúc ' + dbDateTime(s.submitted_at) + (s.is_edited ? ' (đã sửa)' : '') : ''}</p></div><div class="row">${deleteBtn}${dbBtn('Về danh sách', 'go', { page: 'assignments' }, 'light')}</div></div>
         ${dbAssignmentFacts(d, a)}
@@ -1212,7 +1180,7 @@ function dbAssignmentStudentDetail(d, a) {
   else if (lockedExistingWork) form = `<div class="notice">${ic('lock', 16)}<div>Bài học đã bị khóa theo lộ trình. Em có thể xem bài đã nộp nhưng không thể chỉnh sửa hoặc nộp lại.</div></div>`;
   else if (!questions.length) form = `<div class="notice">${ic('info', 16)}<div>Bài tập chưa có câu hỏi để làm. Vui lòng liên hệ giáo viên.</div></div>`;
   else if (justSubmitted) form = dbAssignmentStudentQuestions(d, s, false, DB_ASSIGNMENT_REVIEW);
-  else form = `<form class="${flow && flow.started ? 'db-assignment-game-form' : ''}" data-game-mode="${h(flow && flow.mode || 'RACE')}" data-act="submitAssignment" data-id="${h(a.id)}" novalidate>
+  else form = `<form class="${flow && flow.started ? 'db-assignment-game-form' : ''}" data-game-mode="MILLIONAIRE" data-act="submitAssignment" data-id="${h(a.id)}" novalidate>
       ${dbAssignmentStudentQuestions(d, s, true, flow)}
       ${w === 'LATE' ? `<div class="notice">${ic('info', 16)}<div>Đã quá hạn nộp: bài nộp hoặc sửa lúc này được ghi là nộp muộn.</div></div>` : ''}
       ${dbFormError()}
@@ -1239,6 +1207,9 @@ DB_ACT.submitAssignment = (form) => dbRun(form, async () => {
   const prev = (DB.data.submissions || []).find((x) => x.assignment_id === a.id);
   const questions = DB.data.studentQuestions || [], answers = dbReadAssignmentAnswers(form, questions);
   if (!questions.length) throw new Error('Bài tập chưa có câu hỏi để làm.');
+  if (!DB_ASSIGNMENT_FLOW || Object.keys(DB_ASSIGNMENT_FLOW.feedback || {}).length !== questions.length) {
+    throw new Error('Hãy chốt đáp án cho từng câu trước khi nộp bài.');
+  }
   const hasAnswer = Object.values(answers).some((answer) => !dbAssignmentAnswerBlank(answer));
   if (!hasAnswer) throw new Error('Hãy trả lời ít nhất một câu trước khi nộp bài.');
   const first = dbAssignmentWindow(a) === 'OPEN' ? 'SUBMITTED' : 'LATE';
@@ -1258,7 +1229,7 @@ DB_ACT.submitAssignment = (form) => dbRun(form, async () => {
     question_id: q.question_id,
     answer_content: answers[q.question_id],
   }))));
-  dbAssignmentStopTimer();
+  DbSfx.stopAssignmentMusic();
   DB_ASSIGNMENT_FLOW = { ...(DB_ASSIGNMENT_FLOW || {}), assignmentId: a.id, started: false, submitted: true, index: 0 };
   DB_ASSIGNMENT_REVIEW = { assignmentId: a.id, index: 0 };
   DB.dialog = {

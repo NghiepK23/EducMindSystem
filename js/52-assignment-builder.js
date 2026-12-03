@@ -2,7 +2,7 @@
    Trình tạo bài tập của giáo viên: bản nháp, chọn câu hỏi, bộ lọc, lưu, nhập từ tệp. */
 /* --- Giáo viên: trình tạo / soạn bài tập ---
    Bộ câu hỏi: chọn câu có sẵn trong ngân hàng theo bài học và mục tiêu, hoặc nhập từ Excel/Word (cùng mẫu với ngân hàng),
-   soạn mới, nhờ AI; xem trước đúng như học sinh sẽ thấy; hệ thống dựng giao diện làm bài, chấm và ghi bằng chứng.
+   soạn mới; xem trước đúng như học sinh sẽ thấy; hệ thống dựng giao diện làm bài, chấm và ghi bằng chứng.
    Tạo bài mới đi theo 3 bước: (1) chọn cách tạo nội dung và thông tin cơ bản, (2) tick câu hỏi của bài học theo từng mục tiêu
    hoặc tải tệp Excel/Word lên, (3) xem trước đúng mẫu học sinh sẽ nhận rồi lưu nháp hoặc xuất bản. */
 let asgDraft=null,asgLes='all',asgDefW='1';
@@ -18,7 +18,7 @@ const asgScopes=c=>c.lessonsData.map(l=>'Bài học: '+l.name).concat(c.topics.m
 const lesOfScope=s=>s.indexOf('Bài học: ')===0?s.slice(9):'all';
 function addAssignment(src){
   const c=selected(),sc=asgScopes(c);
-  asgDraft={cid:c.id,name:'',desc:'',kind:'QUIZ',gameMode:'race',scopeSel:sc[0],due:dmyStr(simNow()+7*864e5),tries:'3',late:false,lc:'',m:'10',qs:[],objs:[],max:0,subs:[],status:'Nháp',autoName:true};
+  asgDraft={cid:c.id,name:'',desc:'',kind:'QUIZ',gameMode:'millionaire',scopeSel:sc[0],due:dmyStr(simNow()+7*864e5),tries:'3',late:false,lc:'',m:'10',qs:[],objs:[],max:0,subs:[],status:'Nháp',autoName:true};
   asgQ=null;asgLes=lesOfScope(sc[0]);asgDefW='1';asgFind='';asgFT='all';asgFD='all';
   asgSrc=src==='FILE'||src==='UPLOAD'?src:'BANK';asgDraft.kind=asgSrc==='FILE'?'FILE':'QUIZ';
   asgStepN=1;asgAutoName();focusId='ab-name';render();abReveal();
@@ -27,7 +27,6 @@ function addAssignment(src){
 function abReveal(){try{requestAnimationFrame(()=>{const el=document.querySelector('.asg-builder');if(el&&el.scrollIntoView)el.scrollIntoView({behavior:'smooth',block:'start'})})}catch(e){}}
 function asgOpen(i){const c=selected(),a=c.assignments[i];asgFind='';asgFT='all';asgFD='all';asgDraft=null;asgQ=i;asgLes=a.scope&&a.scope.type==='lesson'&&a.scope.ref?a.scope.ref.name:'all';asgDefW='1';focusId='h-ab';render();abReveal()}
 function asgF(k,v){if(!asgDraft)return;if(k==='name'){asgDraft.name=v;asgDraft.autoName=false}else asgDraft[k]=v}
-function asgModeSet(v){const c=selected(),a=asgCur(c);if(!a||!asgIsQ(a))return;if(asgDraft){asgDraft.gameMode=['race','survival','blitz'].includes(v)?v:'race';return}if(asgWork(a)){toast('Bài đã có học sinh làm nên không đổi được giao diện.');render();return}a.gameMode=['race','survival','blitz'].includes(v)?v:'race';a.upd=stamp();render()}
 /* tiêu đề được đặt sẵn theo bài học đã chọn để giáo viên không phải gõ; chỉ áp dụng khi chưa tự sửa */
 function asgAutoName(){const d=asgDraft;if(!d||!d.autoName)return;d.name='Bài tập · '+String(d.scopeSel||'').replace(/^Bài học: /,'').replace(/^Chủ đề: /,'')}
 function asgKind(k){if(!asgDraft)return;asgSetSrc(k==='FILE'?'FILE':(asgSrc==='UPLOAD'?'UPLOAD':'BANK'))}
@@ -155,16 +154,11 @@ function asgW(i){
   openDlg({title:'Điểm của câu '+(i+1),fields:[{k:'w',label:'Điểm của câu (lớn hơn 0)',val:g.a.qs[i].w}],ok:v=>{const w=parseFloat(String(v.w).replace(',','.'));if(!(w>0))return 'Điểm phải lớn hơn 0.';g.a.qs[i].w=w;asgSync(g.c,g.a);g.a.upd=stamp();return null}});
 }
 function asgNewQ(){const g=asgGuard();if(!g)return;asgHook=g.a;editQ(-1)}
-function asgAI(){const g=asgGuard();if(!g)return;aiForAsg=g.a;newAIReq()}
 const asgIsMine=(c,h)=>!!h&&(c.assignments.includes(h)||h===asgDraft);
 function asgHookAdd(c,q){
   const h=asgHook;asgHook=null;
   if(!h||page!=='assignments'||!asgIsMine(c,h)||!asgIsQ(h)||asgWork(h))return;
   const w=parseFloat(String(asgDefW).replace(',','.'));h.qs.push({qid:q.id,w:w>0?w:1});asgSync(c,h);h.upd=stamp();
-}
-function asgAiAdd(c,r,q){
-  const h=r&&r.forAsg,w=parseFloat(String(asgDefW).replace(',','.'));
-  if(asgIsMine(c,h)&&asgIsQ(h)&&!asgWork(h)&&!h.qs.some(x=>x.qid===q.id)){h.qs.push({qid:q.id,w:w>0?w:1});asgSync(c,h);h.upd=stamp()}
 }
 /* nhập từ Excel/Word: câu đã có trong ngân hàng được dùng lại, câu mới lưu vào ngân hàng rồi thêm vào bài tập */
 function impCommitA(){
@@ -176,4 +170,3 @@ function impCommitA(){
   toast('Đã thêm '+nw+' câu vào bài tập'+(nb?' ('+nb+' câu mới được lưu vào ngân hàng)':'')+(no?'. '+no+' câu không gắn mục tiêu nên không sinh bằng chứng học tập.':'.')+(asgDraft?' Xem lại bộ đề ở cuối trang rồi bấm “Giao bài tập”.':''));
 }
 IMPFMT.asg=Object.assign({},IMPFMT.questions,{title:'Nhập câu hỏi cho bài tập từ tệp',note:IMPFMT.questions.note+' Câu đã có trong ngân hàng được dùng lại, câu mới được lưu vào ngân hàng và thêm vào bài tập. Có thể thêm cột “Điểm” (tùy chọn) để đặt điểm từng câu; không có thì dùng điểm mặc định.'});
-DOCXB64.asg=DOCXB64.questions;

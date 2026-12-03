@@ -1,6 +1,5 @@
 /* EducMind · js/32-auth-flows.js
-   Luồng đăng nhập demo, quên mật khẩu và đặt lại mật khẩu. */
-/* quickLogin (đăng nhập demo) đã gỡ bỏ. */
+   Luồng đăng nhập, quên mật khẩu và đặt lại mật khẩu. */
 let mailFor='';
 function goLogin(){authMode='login';authErr='';authMsg='';mailFor='';render()}
 function goForgot(){authMode='forgot';authErr='';authMsg='';mailFor='';render()}

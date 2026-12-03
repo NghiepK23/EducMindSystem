@@ -5,6 +5,12 @@
    Bộ lọc theo bài học, ô tìm kiếm và nút thu gọn nằm ở mục "Bộ lọc và thu gọn" bên dưới; cả ba trang dùng chung. */
 
 const DB_REC_KIND = { REVIEW_CONTENT: 'Ôn lại nội dung', TARGETED_PRACTICE: 'Luyện tập có mục tiêu', ADVANCED_ACTIVITY: 'Hoạt động nâng cao', RETAKE_ASSESSMENT: 'Làm lại bài kiểm tra' };
+const DB_REC_PROTOCOL = {
+  REVIEW_CONTENT: { steps: 'Đọc lại bài học gắn mục tiêu, ghi 3 ý chính và giải lại một ví dụ hoặc câu đã sai.', evaluation: 'Hoàn thành hoạt động và làm lại câu liên quan; đạt ít nhất 40% mức nắm vững để chuyển khỏi mức Cần ôn.' },
+  TARGETED_PRACTICE: { steps: 'Làm bài tập gắn mục tiêu; với mỗi câu sai, ghi lý do sai và xem lại kiến thức liên quan trước khi làm lại.', evaluation: 'Điểm mục tiêu tối thiểu 70%. Kết quả dựa trên điểm từng câu gắn mục tiêu.' },
+  ADVANCED_ACTIVITY: { steps: 'Áp dụng mục tiêu vào tình huống mới và giải thích bằng chứng cho lựa chọn hoặc kết quả.', evaluation: 'Đánh giá độ chính xác, lập luận và khả năng vận dụng; tối thiểu 70% tổng điểm mục tiêu.' }
+};
+let DB_PRACTICE = null;
 const DB_REC_STATE = { ACTIVE: ['Mới', 'need'], ACCEPTED: ['Đã nhận', 'prog'], DISMISSED: ['Đã bỏ qua', 'plain'], COMPLETED: ['Đã hoàn thành', 'good'] };
 const DB_GAP_STATE = { OPEN: ['Đang mở', 'need'], RESOLVED: ['Đã khắc phục', 'good'], DISMISSED: ['Giáo viên đã bỏ qua', 'plain'] };
 
@@ -12,7 +18,7 @@ const DB_GAP_STATE = { OPEN: ['Đang mở', 'need'], RESOLVED: ['Đã khắc ph�
 async function dbLoadProgress() {
   const content = await dbLoadContent();
   const objIds = content.objectives.map((o) => o.id);
-  const [mastery, gaps, recsAll, activeAssessments, deletedAssessments, activeAssignments, deletedAssignments, evidence, roster] = await Promise.all([
+  const [mastery, gaps, recsAll, activeAssessments, deletedAssessments, activeAssignments, deletedAssignments, evidence, roster, practiceSessions] = await Promise.all([
     dbCallIn(EducMindDB.listMastery, objIds), dbCallIn(EducMindDB.listGaps, objIds), dbCall(EducMindDB.listRecommendations()),
     DB.course ? dbCall(EducMindDB.listAssessments(DB.course.id)) : [],
     DB.course ? dbCall(EducMindDB.listDeletedAssessments(DB.course.id)) : [],
@@ -20,13 +26,14 @@ async function dbLoadProgress() {
     DB.course ? dbCall(EducMindDB.listDeletedAssignmentRows(DB.course.id)) : [],
     dbCallIn(EducMindDB.listEvidence, objIds),
     dbIsTeacher() ? dbLoadRoster() : { members: [], profiles: {} },
+    dbCall(EducMindDB.listPracticeSessions(objIds)),
   ]);
   const assessments=[...activeAssessments,...deletedAssessments];
   const assignments=[...activeAssignments,...deletedAssignments];
   /* Gợi ý của lớp đang chọn: gắn với một mục tiêu hoặc một bài kiểm tra của lớp này. */
   const objSet = new Set(objIds), exSet = new Set(assessments.map((e) => e.id));
   const recs = recsAll.filter((r) => (r.objective_id && objSet.has(r.objective_id)) || (r.assessment_id && exSet.has(r.assessment_id)));
-  return { ...content, mastery, gaps, recs, assessments, assignments, evidence, ...roster };
+  return { ...content, mastery, gaps, recs, assessments, assignments, evidence, practiceSessions, ...roster };
 }
 const dbMean = (list) => (list.length ? list.reduce((s, x) => s + x, 0) / list.length : null);
 const dbPct = (v) => (v == null ? '—' : pct(v) + '%');
@@ -315,6 +322,10 @@ DB_PAGES.recommend = {
 };
 function dbPfRecs(d, st) {
   const T = dbIsTeacher(), objById = dbById(d.objectives), exById = dbById(d.assessments), other = DB_PF_OTHER;
+  if (!T && DB_PRACTICE) {
+    const base = { f: dbPfScope(d, st, d.recs, (r) => dbPfKey(d, null), other), options: [], total: 0, active: false, placeholder: '', count: '' };
+    return { ...base, html: dbPracticeView() };
+  }
   /* Gợi ý xếp theo bài học của mục tiêu; không có mục tiêu thì theo bài học của bài kiểm tra (assessments.lesson_id); không có cả hai thì vào nhóm cuối. */
   const keyOf = (r) => { const o = r.objective_id && objById[r.objective_id], ex = r.assessment_id && exById[r.assessment_id]; return dbPfKey(d, (o && o.lesson_id) || (ex && ex.lesson_id)); };
   const { f, options } = dbPfScope(d, st, d.recs, keyOf, other);
@@ -325,7 +336,7 @@ function dbPfRecs(d, st) {
   const base = { f, options, total: d.recs.length, active: f.active, placeholder: T ? 'Mã, mô tả mục tiêu, tên học sinh hoặc loại gợi ý' : 'Mã, mô tả mục tiêu hoặc loại gợi ý', count: 'Hiển thị ' + shown.length + '/' + d.recs.length + ' gợi ý' };
   const none = 'Không có gợi ý nào khớp bộ lọc.';
   if (T) {
-    const row = (r) => `<tr><th scope="row">${h(dbName(d.profiles[r.student_id]))}</th><td>${h(DB_REC_KIND[r.kind] || r.kind)}</td><td>${target(r)}<div class="muted">${h(r.reason || '')}</div></td>
+    const row = (r) => `<tr><th scope="row">${h(dbName(d.profiles[r.student_id]))}</th><td>${h(DB_REC_KIND[r.kind] || r.kind)}</td><td>${target(r)}<div class="muted">${h(r.reason || '')}</div><div class="muted"><b>Cách thực hiện:</b> ${h((DB_REC_PROTOCOL[r.kind] && DB_REC_PROTOCOL[r.kind].steps) || 'Thực hiện nội dung được gợi ý và ghi lại kết quả.')}</div><div class="muted"><b>Đánh giá:</b> ${h((DB_REC_PROTOCOL[r.kind] && DB_REC_PROTOCOL[r.kind].evaluation) || 'Hệ thống tính lại mức nắm vững sau hoạt động.')}</div></td>
         <td>${dbPill(DB_REC_STATE[r.status][0], DB_REC_STATE[r.status][1])}</td><td>${dbDateTime(r.created_at)}</td></tr>`;
     const groups = dbPfGroups(d, shown, keyOf, other, 'all').map((g, i) => dbPfGroup('recommend', g.key, g.title, i, dbPfOpen(st, g.key, i, f), g.items.length + ' gợi ý', '',
       dbTable(['Học sinh', 'Loại gợi ý', 'Nội dung', 'Trạng thái', 'Tạo lúc'], g.items.map(row), 'Gợi ý học tập: ' + g.title), 'r')).join('');
@@ -333,9 +344,12 @@ function dbPfRecs(d, st) {
         ${shown.length ? groups : dbEmpty(d.recs.length ? none : 'Chưa có gợi ý nào. Gợi ý xuất hiện sau khi bài tập hoặc bài kiểm tra có gắn mục tiêu được chấm.')}</section>` };
   }
   const card = (r) => `<article class="db-task"><div class="row between"><div>
-      <b>${h(DB_REC_KIND[r.kind] || r.kind)}</b><div>${target(r)}</div><div class="muted">${h(r.reason || '')}</div></div>
+      <b>${h(DB_REC_KIND[r.kind] || r.kind)}</b><div>${target(r)}</div><div class="muted">${h(r.reason || '')}</div>
+      <div class="muted"><b>Cách thực hiện:</b> ${h((DB_REC_PROTOCOL[r.kind] && DB_REC_PROTOCOL[r.kind].steps) || 'Thực hiện nội dung được gợi ý và ghi lại kết quả.')}</div>
+      <div class="muted"><b>Đánh giá:</b> ${h((DB_REC_PROTOCOL[r.kind] && DB_REC_PROTOCOL[r.kind].evaluation) || 'Hệ thống tính lại mức nắm vững sau hoạt động.')}</div></div>
     <div class="row">${dbPill(DB_REC_STATE[r.status][0], DB_REC_STATE[r.status][1])}
       ${r.status === 'ACTIVE' ? dbBtn('Nhận gợi ý', 'respondRec', { id: r.id, status: 'ACCEPTED' }, 'mini') + dbBtn('Bỏ qua', 'respondRec', { id: r.id, status: 'DISMISSED' }, 'light mini') : ''}
+      ${!T && r.status !== 'DISMISSED' && r.status !== 'COMPLETED' && r.objective_id && r.kind !== 'REJECTED' ? dbBtn('Luyện tập cá nhân', 'practiceStart', { id: r.id }, 'mini') : ''}
       ${r.status === 'ACTIVE' || r.status === 'ACCEPTED' ? (r.assessment_id ? dbBtn('Mở bài kiểm tra', 'go', { page: 'assessments', id: r.assessment_id }, 'light mini') : dbBtn('Xem bài học', 'go', { page: 'lessons' }, 'light mini')) : ''}</div></div></article>`;
   const section = (list, scope) => dbPfGroups(d, list, keyOf, other, 'all').map((g, i) => {
     const key = scope + ':' + g.key;
@@ -350,5 +364,84 @@ function dbPfRecs(d, st) {
 DB_ACT.respondRec = (el) => dbRun(el, async () => {
   await dbCall(EducMindDB.respondRecommendation(el.dataset.id, el.dataset.status));
 }, el.dataset.status === 'ACCEPTED' ? 'Đã nhận gợi ý.' : 'Đã bỏ qua gợi ý.');
+
+DB_ACT.practiceStart = (el) => dbRun(el, async () => {
+  const rows = await dbCall(EducMindDB.startPractice(el.dataset.id));
+  if (!rows.length) throw new Error('Chưa có câu hỏi phù hợp trong ngân hàng cho mục tiêu này.');
+  DB_PRACTICE = { sessionId: rows[0].session_id, questions: rows, index: 0, result: null };
+  render();
+  return false;
+}, 'Đã tạo phiên luyện tập cá nhân.');
+
+DB_ACT.practiceAnswer = (form) => dbRun(form, async (v) => {
+  if (!DB_PRACTICE) throw new Error('Phiên luyện tập đã kết thúc.');
+  const q = DB_PRACTICE.questions[DB_PRACTICE.index];
+  let answer;
+  if (q.kind === 'SINGLE_CHOICE' || q.kind === 'TRUE_FALSE') {
+    if (v.answer === '' || v.answer == null) throw new Error('Hãy chọn đáp án.');
+    answer = [Number(v.answer)];
+  } else if (q.kind === 'MULTIPLE_CHOICE') {
+    if (!Array.isArray(v.answer) || !v.answer.length) throw new Error('Hãy chọn ít nhất một đáp án.');
+    answer = v.answer.map(Number);
+  } else if (q.kind === 'FILL_IN_BLANK') {
+    if (!String(v.answer || '').trim()) throw new Error('Hãy nhập đáp án.');
+    answer = [String(v.answer).trim()];
+  } else if (q.kind === 'MATCHING') {
+    const opts = q.options && !Array.isArray(q.options) ? q.options : {};
+    const count = Array.isArray(opts.left) ? opts.left.length : 0;
+    for (let i = 0; i < count; i++) {
+      if (v['match' + i] == null || v['match' + i] === '') throw new Error('Hãy nối đủ các cặp.');
+    }
+    answer = Array.from({ length: count }, (_, i) => Number(v['match' + i]));
+  } else {
+    throw new Error('Dạng câu hỏi này chưa hỗ trợ luyện tập tự động.');
+  }
+  const rows = await dbCall(EducMindDB.submitPracticeAnswer(DB_PRACTICE.sessionId, q.question_id, answer));
+  const result = rows[0];
+  DB_PRACTICE.result = result;
+  DB_PRACTICE.answerCount = (DB_PRACTICE.answerCount || 0) + 1;
+  if (result.completed) await dbReload();
+  else render();
+  return false;
+});
+
+DB_ACT.practiceNext = () => {
+  if (!DB_PRACTICE) return;
+  if (DB_PRACTICE.result && DB_PRACTICE.result.completed) {
+    DB_PRACTICE = null;
+  } else {
+    DB_PRACTICE.index += 1;
+    DB_PRACTICE.result = null;
+  }
+  render();
+};
+
+DB_ACT.practiceExit = () => { DB_PRACTICE = null; render(); };
+
+function dbPracticeView() {
+  if (!DB_PRACTICE) return '';
+  const p = DB_PRACTICE, q = p.questions[p.index];
+  if (!q) return '';
+  if (p.result && p.result.completed) {
+    const ok = Number(p.result.score) >= Number(p.result.success_threshold);
+    return `<section class="panel db-practice"><header class="db-practice-head"><div><span class="student-page-eyebrow">KẾT QUẢ LUYỆN TẬP</span><h2>${ok ? 'Em đã đạt ngưỡng luyện tập!' : 'Tiếp tục luyện tập để đạt ngưỡng.'}</h2></div><span class="db-practice-score ${ok ? 'good' : 'prog'}">${pct(Number(p.result.score))}%</span></header><div class="db-practice-summary"><p>Ngưỡng hoàn thành: <b>${pct(Number(p.result.success_threshold))}%</b></p><p>Phiên gồm <b>${p.questions.length}</b> câu hỏi. Kết quả đã được ghi lại và đưa vào mức nắm vững mục tiêu.</p></div><div class="row"><button type="button" class="btn" data-act="practiceExit">Quay lại gợi ý</button></div></section>`;
+  }
+  const result = p.result;
+  let answerControl = '';
+  if (q.kind === 'SINGLE_CHOICE' || q.kind === 'TRUE_FALSE') {
+    const options = Array.isArray(q.options) && q.options.length ? q.options : (q.kind === 'TRUE_FALSE' ? ['Đúng', 'Sai'] : []);
+    answerControl = `<div class="db-practice-options">${options.map((o, i) => `<label><input type="radio" name="answer" value="${i}"><span>${h(o)}</span></label>`).join('')}</div>`;
+  } else if (q.kind === 'MULTIPLE_CHOICE') {
+    answerControl = `<div class="db-practice-options">${(q.options || []).map((o, i) => `<label><input type="checkbox" data-multi="1" name="answer" value="${i}"><span>${h(o)}</span></label>`).join('')}</div>`;
+  } else if (q.kind === 'FILL_IN_BLANK') {
+    answerControl = `<div class="field"><label for="db-practice-answer">Câu trả lời</label><input id="db-practice-answer" name="answer" autocomplete="off"></div>`;
+  } else if (q.kind === 'MATCHING') {
+    const m = q.options && !Array.isArray(q.options) ? q.options : {};
+    const left = Array.isArray(m.left) ? m.left : [], right = Array.isArray(m.right) ? m.right : [];
+    answerControl = `<div class="db-practice-matching">${left.map((l, i) => `<label><span>${h(l)}</span><select name="match${i}" required><option value="">Chọn đáp án</option>${right.map((r, ri) => `<option value="${ri}">${h(r)}</option>`).join('')}</select></label>`).join('')}</div>`;
+  }
+  const feedback = result ? `<div class="notice ${result.is_correct ? '' : 'db-practice-wrong'}"><b>${result.is_correct ? 'Đúng!' : 'Chưa đúng.'}</b>${result.explain ? ` ${h(result.explain)}` : ''}</div>` : '';
+  return `<section class="panel db-practice"><header class="db-practice-head"><div><span class="student-page-eyebrow">LUYỆN TẬP CÁ NHÂN</span><h2>Câu ${p.index + 1}/${p.questions.length}</h2></div><span class="pill prog">${h(DB_REC_PROTOCOL.REVIEW_CONTENT ? (q.difficulty || '') : (q.difficulty || ''))}</span></header><div class="db-practice-progress"><span style="width:${Math.round(((p.index + (result ? 1 : 0)) / p.questions.length) * 100)}%"></span></div><form class="db-practice-form" data-act="practiceAnswer">${dbFormError()}<p class="db-practice-question">${h(q.content)}</p>${answerControl}${feedback}<div class="row db-practice-actions"><button type="button" class="btn light" data-act="practiceExit">Thoát</button>${result ? `<button type="button" class="btn" data-act="practiceNext">${p.index + 1 >= p.questions.length ? 'Xem kết quả' : 'Câu tiếp theo'}</button>` : `<button type="submit" class="btn">Chốt đáp án</button>`}</div></form></section>`;
+}
 
 const DB_PF_RENDER = { progress: dbPfProgress, gaps: dbPfGaps, recommend: dbPfRecs };

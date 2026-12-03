@@ -25,7 +25,7 @@ function render(){authGuard();scanEvents();
       document.title='Đăng nhập | EducMind';
       app.innerHTML=`<main class="login-wrap"><div class="login">${brandLogoHtml()}<h1 id="pageTitle" tabindex="-1">Đăng nhập EducMind</h1><p class="sub">Hệ thống chỉ dùng tài khoản thật được đăng ký qua email. Nếu màn hình này xuất hiện, hãy tải lại trang.</p><button class="btn" onclick="location.reload()">Tải lại trang</button></div></main>`;
     }else{
-      const content=role==='S'?studentPage():(role==='T'&&page==='dashboard'?dashboardPage():(role==='T'&&!STANDALONE_PAGES.includes(page)?folderWorkspace():({calendar:calendarPage,history:revisionPage,report:progressReportPage,data:dataExchangePage,overview,classes:()=>classPage2(),students,lessons:lessonsPage,assignments:assignmentsPage,grading:gradingPage,questions:questionsPage,mastery:assessPage,gaps:assessPage,recommend:assessPage})[page]()));
+      const content=role==='S'?studentPage():(role==='T'&&page==='dashboard'?dashboardPage():(role==='T'&&!STANDALONE_PAGES.includes(page)?folderWorkspace():({calendar:calendarPage,report:progressReportPage,data:dataExchangePage,overview,classes:()=>classPage2(),students,lessons:lessonsPage,assignments:assignmentsPage,grading:gradingPage,questions:questionsPage,mastery:assessPage,gaps:assessPage,recommend:assessPage})[page]()));
       shell(content);
       iconifyButtons();
       document.title=title()+' · '+current+' | EducMind';

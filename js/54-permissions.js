@@ -27,7 +27,7 @@ function permTry(){
   flashId='permRes';render();
 }
 /* Lớp rào quyền cho các thao tác ghi: dù giao diện chỉ hiện lớp của mình, mọi thao tác đều kiểm tra lại chủ lớp */
-['editClass','delClass','addStudents','removeStudent','newTopic','editTopic','togTopic','moveTopic','delTopic','newLesson','addObj','editLesson','togglePub','editObj','delObj','delLesson','pickFile','delRes','pickCourseFile','delCourseFile','addAssignment','togAsg','editAsg','delAsg','newQuiz','editQuiz','togglePubQ','delQuiz','addQ','rmQ','editQ','delQ','gradeAtt','saveGrade','dismissGap','newAIReq'].forEach(n=>{
+['editClass','delClass','addStudents','removeStudent','newTopic','editTopic','togTopic','moveTopic','delTopic','newLesson','addObj','editLesson','togglePub','editObj','delObj','delLesson','pickFile','delRes','pickCourseFile','delCourseFile','addAssignment','togAsg','editAsg','delAsg','newQuiz','editQuiz','togglePubQ','delQuiz','addQ','rmQ','editQ','delQ','gradeAtt','saveGrade','dismissGap'].forEach(n=>{
   const f=window[n];if(typeof f!=='function')return;
   window[n]=function(){if(role==='T'){const c=selected();if(!owns(c)){toast('Bị từ chối: lớp này không do bạn phụ trách.');return}}return f.apply(this,arguments)};
 });

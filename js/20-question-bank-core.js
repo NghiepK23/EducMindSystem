@@ -30,12 +30,12 @@ const bankOf=c=>bankFor(c.owner||(sess&&sess.email)||'shared',c.grade);
 function linkBank(c){
   const d=Object.getOwnPropertyDescriptor(c,'bank');
   if(d&&d.get&&d.set)return;
-  const seed=Array.isArray(c.bank)?c.bank.slice():[];
+  const existingQuestions=Array.isArray(c.bank)?c.bank.slice():[];
   Object.defineProperty(c,'bank',{configurable:true,enumerable:true,
     get(){return bankOf(c)},
     set(v){const a=bankOf(c);a.length=0;(v||[]).forEach(x=>a.push(x))}});
   const b=bankOf(c);
-  seed.forEach(q=>{if(!b.some(x=>x.id===q.id))b.push(q)});
+  existingQuestions.forEach(q=>{if(!b.some(x=>x.id===q.id))b.push(q)});
 }
 /* Lớp cùng khối + cùng giáo viên → dùng chung ngân hàng */
 const bankClasses=c=>visClasses().filter(x=>x.grade===c.grade);
@@ -63,14 +63,3 @@ function normQ(c,q){
   return q;
 }
 classes.forEach(linkBank);
-function seedBank(c){
-  c.bank=[];const add=o=>c.bank.push(Object.assign({id:'C'+(QID++),diff:'MEDIUM',bloom:'Vận dụng',src:'MANUAL',objs:[],opts:[],ans:null},o));
-  c.goals.forEach((g,j)=>add({content:'Phát biểu nào đúng nhất về mục tiêu “'+g+'”?',type:'SINGLE_CHOICE',opts:optsOf({ans:j%3}),ans:j%3,objs:[j],bloom:'Hiểu'}));
-  add({content:'Chọn tất cả phát biểu đúng khi vận dụng hai mục tiêu đầu của lớp.',type:'MULTIPLE_CHOICE',opts:['Phát biểu đúng thứ nhất','Phát biểu sai','Phát biểu đúng thứ hai','Phát biểu không liên quan'],ans:[0,2],objs:[0,1]});
-  add({content:'Trình bày bằng lời của em: '+c.goals[0],type:'ESSAY',objs:[0],diff:'HARD',bloom:'Phân tích'});
-  Object.assign(c.quiz,{qs:c.bank.map(q=>({qid:q.id,w:2})),open:'25/10/2026',close:'30/11/2026',status:'Đã xuất bản'});
-  const mx=qMax(c);
-  c.students.forEach(s=>{s.atts=Array.from({length:s.att.used},(_,k)=>{const r=k===s.att.used-1?s.att.last:Math.max(.2,s.att.last-.1);return {n:k+1,status:'GRADED',ratio:r,total:+(r*mx).toFixed(1),seed:true,at:'Dữ liệu mẫu'}})});
-}
-const _seededBanks=new Set();
-classes.forEach(c=>{const k=bankKeyOf(c.owner||(sess&&sess.email)||'shared',c.grade);if(_seededBanks.has(k))return;_seededBanks.add(k);seedBank(c)});

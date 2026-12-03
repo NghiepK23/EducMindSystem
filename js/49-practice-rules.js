@@ -12,8 +12,6 @@ const PMODE={both:'Cả hai điều kiện',avg:'Chỉ điểm trung bình bài 
 const PMODEK=Object.keys(PMODE),PMODEV=PMODEK.map(k=>PMODE[k]);
 function PR(c){return c.prac||(c.prac={on:false,mode:'both',avg:70,mas:70})}
 classes.forEach(PR);
-/* Lớp mẫu demo đã gỡ bỏ — chỉ bật khi còn dữ liệu demo (hiện classes rỗng). */
-{const _demoPrac=classes.find(c=>c.id==='10A1')||classes[0];if(_demoPrac)_demoPrac.prac.on=true;}
 
 /* --- Quy tắc tính --- */
 const pAvgMin=(c,l)=>l.pa!=null?l.pa:PR(c).avg;
@@ -62,7 +60,7 @@ const pHist=(a,b)=>b&&b.has?`<div class='muted' style='margin-top:6px'>Đã dùn
 const pTry=(a,b)=>b&&b.hist&&b.hist.length?` <span class='muted'>(lần ${pTriesOf(b)}/${pMax(a,b)} · lần trước ${pPrevTxt(a,b.hist[b.hist.length-1])})</span>`:'';
 function pRedoBtn(c,s,a,i){
   const b=a.subs[c.students.indexOf(s)];
-  if(pCanRedo(c,s,a))return `<button type='button' class='btn student-redo-cta' data-noicon='1' onclick='openAssignmentMode(${i})'>${ic('play',16)}<span>${b.redo?'Tiếp tục · chọn trò chơi':'Chọn trò chơi luyện tập'} · còn ${pMax(a,b)-pTriesOf(b)} lượt</span></button>`;
+  if(pCanRedo(c,s,a))return `<button type='button' class='btn student-redo-cta' data-noicon='1' onclick='openAssignmentMode(${i})'>${ic('play',16)}<span>${b.redo?'Tiếp tục Ai là triệu phú?':'Luyện tập Ai là triệu phú?'} · còn ${pMax(a,b)-pTriesOf(b)} lượt</span></button>`;
   if(PR(c).on&&b&&b.has&&b.score!=null&&pTriesOf(b)>=pMax(a,b)&&pLesOfAsg(c,a).some(l=>!pBlock(c,s,l)&&!pDone(c,s,l)))return `<span class='muted'>Em đã dùng hết ${pMax(a,b)} lượt làm bài này. Hãy nhờ giáo viên hỗ trợ.</span>`;
   return '';
 }

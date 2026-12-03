@@ -97,6 +97,7 @@ const EducMindDB=(()=>{
     updateLesson:(id,row)=>from('lessons').update(row).eq('id',id).select().single(),
     listObjectives:(lessonIds)=>from('learning_objectives').select('id,lesson_id,code,description').in('lesson_id',lessonIds).order('code'),
     createObjective:(row)=>from('learning_objectives').insert(row).select().single(),
+    createObjectives:(rows)=>from('learning_objectives').insert(rows).select('id,lesson_id,code,description'),
     updateObjective:(id,row)=>from('learning_objectives').update(row).eq('id',id).select().single(),
     deleteObjective:(id)=>from('learning_objectives').delete().eq('id',id).select('id'),
 
@@ -137,6 +138,7 @@ const EducMindDB=(()=>{
     saveAssignmentAnswers:(rows)=>from('assignment_submission_answers').upsert(rows,{onConflict:'submission_id,question_id'}).select(),
     gradeAssignmentAnswer:(submission,question,score,feedback)=>rpc('grade_assignment_answer',{p_submission:submission,p_question:question,p_score:score,p_feedback:feedback}),
     getAssignmentQuestions:(assignmentId)=>rpc('student_assignment_questions',{x:assignmentId}),
+    checkAssignmentAnswer:(assignmentId,questionId,answer)=>rpc('check_student_assignment_answer',{p_assignment:assignmentId,p_question:questionId,p_answer:answer}),
 
     /* ----- Rubric (thang điểm chi tiết của bài tập) -----
        Giáo viên đặt các tiêu chí; khi chấm, điểm mỗi tiêu chí được lưu vào rubric_scores
@@ -171,6 +173,7 @@ const EducMindDB=(()=>{
     createQuestions:(rows)=>from('questions').insert(rows.map((r)=>({...r,created_by:me()}))).select('id'),
     createQuestion:(row)=>from('questions').insert({...row,created_by:me()}).select().single(),
     updateQuestion:(id,row)=>from('questions').update(row).eq('id',id).select().single(),
+    softDeleteQuestions:(courseId,deletedAt)=>from('questions').update({deleted_at:deletedAt}).eq('course_id',courseId).is('deleted_at',null).select('id'),
     listQuestionObjectives:(questionIds)=>from('question_objectives').select('question_id,objective_id').in('question_id',questionIds),
     addQuestionObjectives:(rows)=>from('question_objectives').insert(rows).select(),
     removeQuestionObjectives:(questionId,objectiveIds)=>from('question_objectives').delete().eq('question_id',questionId).in('objective_id',objectiveIds).select(),
@@ -205,6 +208,9 @@ const EducMindDB=(()=>{
     listRecommendations:()=>from('recommendations').select('id,student_id,objective_id,assessment_id,kind,reason,status,created_at,responded_at').order('created_at',{ascending:false}),
     /* Học sinh trả lời gợi ý: ACCEPTED hoặc DISMISSED. */
     respondRecommendation:(id,status)=>from('recommendations').update({status,responded_at:now()}).eq('id',id).select('id,status').single(),
+    startPractice:(recommendationId)=>rpc('start_practice_session',{p_recommendation:recommendationId}),
+    submitPracticeAnswer:(sessionId,questionId,answer)=>rpc('submit_practice_answer',{p_session:sessionId,p_question:questionId,p_answer:answer}),
+    listPracticeSessions:(objectiveIds)=>objectiveIds.length?from('practice_sessions').select('id,objective_id,recommendation_id,kind,status,question_count,correct_count,score,success_threshold,started_at,completed_at').in('objective_id',objectiveIds).order('started_at',{ascending:false}):Promise.resolve({data:[],error:null}),
 
     /* ----- Thông báo ----- */
     listNotifications:(limit)=>from('notifications').select('id,type,title,content,is_read,created_at,payload').is('deleted_at',null).order('created_at',{ascending:false}).limit(limit||30),
@@ -213,26 +219,7 @@ const EducMindDB=(()=>{
     hideNotification:(id)=>from('notifications').update({deleted_at:now()}).eq('id',id).eq('user_id',me()).is('deleted_at',null).select('id'),
     hideAllNotifications:()=>from('notifications').update({deleted_at:now()}).eq('user_id',me()).is('deleted_at',null).select('id'),
 
-    /* ----- Lịch sử chỉnh sửa (trigger ở máy chủ ghi; giáo viên chỉ đọc) ----- */
-    listRevisions:(classId,limit)=>from('content_revisions').select('id,class_id,entity_type,entity_id,action,actor_id,before_state,after_state,created_at').eq('class_id',classId).order('created_at',{ascending:false}).limit(limit||200),
-
-    /* ----- Nhóm 3: AI tạo câu hỏi nháp ----- */
-    listAiRequests:()=>from('ai_generation_requests').select('id,lesson_id,quantity,parameters,status,error_message,created_at,completed_at').eq('teacher_id',me()).order('created_at',{ascending:false}),
-    deleteAiRequest:(id)=>from('ai_generation_requests').delete().eq('id',id).eq('teacher_id',me()).neq('status','PROCESSING').select('id').single(),
-    createAiRequest:(lessonId,quantity,params)=>rpc('create_ai_request',{p_lesson:lessonId,p_quantity:quantity,p_parameters:params||{}}),
-    listAiOutputs:(requestIds)=>requestIds.length?from('ai_generation_outputs').select('id,request_id,content,kind,objective_id,difficulty,bloom_level,options,correct_answer,review_status,review_note,approved_question_id').in('request_id',requestIds).order('content'):Promise.resolve({data:[],error:null}),
-    listAiJobs:(requestIds)=>requestIds.length?from('ai_generation_jobs').select('id,request_id,ordinal,question_count,status,error_message').in('request_id',requestIds):Promise.resolve({data:[],error:null}),
-    aiCredentials:(action,apiKey)=>supabaseClient.functions.invoke('ai-credentials',{body:{action,...(apiKey?{api_key:apiKey}:{})}}),
-    /* Từ chối / ghi chú một bản nháp (reviewed_by luôn là người duyệt). */
-    updateAiOutput:(id,row)=>from('ai_generation_outputs').update({...row,reviewed_by:me(),reviewed_at:now()}).eq('id',id).select().single(),
-    /* Duyệt bản nháp: máy chủ tạo câu hỏi thật, gắn mục tiêu và ghi nhận trạng thái duyệt. */
-    approveAiOutput:(id,content,options,correct,difficulty,bloom,grade)=>rpc('approve_ai_output',{p_output:id,p_content:content,p_options:options,p_correct_answer:correct,p_difficulty:difficulty,p_bloom_level:bloom,p_grade:grade}),
-    approveAiOutputForAssignment:(id,content,options,correct,difficulty,bloom,grade,assignment)=>rpc('approve_ai_output_for_assignment',{p_output:id,p_content:content,p_options:options,p_correct_answer:correct,p_difficulty:difficulty,p_bloom_level:bloom,p_grade:grade,p_assignment:assignment}),
-
     /* ----- Nhóm 3: trò chơi ôn tập ----- */
     /* Câu hỏi trắc nghiệm cho trò chơi (học sinh chỉ đọc được qua RPC này). */
-    gameQuestions:(courseId)=>rpc('game_questions',{p_course:courseId}),
-    listGameSessions:(courseId)=>from('game_sessions').select('id,student_id,course_id,mode,source,question_count,correct_count,score,duration_seconds,played_at').eq('course_id',courseId).order('played_at',{ascending:false}).limit(100),
-    createGameSession:(row)=>from('game_sessions').insert({...row,student_id:me()}).select().single(),
   };
 })();

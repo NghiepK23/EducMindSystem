@@ -65,8 +65,8 @@ function pickFile(li,ri){
     const c=selected(),l=c.lessonsData[li],ext=f.name.split('.').pop().toLowerCase();
     if(f.size>52428800){toast('Tệp '+fsize(f.size)+' vượt giới hạn 50 MB, bị từ chối.');return}
     if(!ALLOWED.includes(ext)){toast('Định dạng .'+ext+' không được phép. Cho phép: '+ALLOWED.join(', ')+'.');return}
-    const before=revisionSnapshot(c),r={name:f.name,size:f.size,blob:f};if(ri>=0)l.res[ri]=r;else l.res.push(r);
-    l.upd=stamp();recordRevision(c,ri>=0?'Thay tệp tài liệu':'Đính kèm tài liệu',before,revisionSnapshot(c));render();toast(ri>=0?'Đã thay tệp tài liệu':'Đã đính kèm tài liệu');
+    const r={name:f.name,size:f.size,blob:f};if(ri>=0)l.res[ri]=r;else l.res.push(r);
+    l.upd=stamp();render();toast(ri>=0?'Đã thay tệp tài liệu':'Đã đính kèm tài liệu');
   };
   inp.click();
 }

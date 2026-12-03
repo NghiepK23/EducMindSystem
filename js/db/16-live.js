@@ -5,7 +5,7 @@
    tự nạp lại danh sách thông báo định kỳ. */
 
 const DB_LIVE_POLL_MS = 10000;
-const DB_LIVE = { channel: null, poll: null, subscribed: false };
+const DB_LIVE = { channel: null, poll: null };
 
 function dbLiveStart() {
   dbLiveStop();
@@ -29,17 +29,14 @@ function dbLiveStart() {
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
-          DB_LIVE.subscribed = true;
           if (DB_LIVE.poll) { clearInterval(DB_LIVE.poll); DB_LIVE.poll = null; }
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          DB_LIVE.subscribed = false;
           if (!DB_LIVE.poll) DB_LIVE.poll = setInterval(dbLoadNotifications, DB_LIVE_POLL_MS);
         }
       });
     DB_LIVE.channel = ch;
   } catch (e) {
     console.warn('Realtime không khả dụng, dùng chế độ tự nạp lại:', e.message || e);
-    DB_LIVE.subscribed = false;
   }
 }
 function dbLiveStop() {
@@ -48,5 +45,4 @@ function dbLiveStop() {
     DB_LIVE.channel = null;
   }
   if (DB_LIVE.poll) { clearInterval(DB_LIVE.poll); DB_LIVE.poll = null; }
-  DB_LIVE.subscribed = false;
 }

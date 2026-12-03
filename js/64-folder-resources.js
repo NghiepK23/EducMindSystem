@@ -1,5 +1,8 @@
 /* EducMind · js/64-folder-resources.js
    Thư mục học tập · phần Tài liệu: xem trước, thêm tệp / liên kết, xóa tài liệu. */
+const RES_IMAGE_EXT = new Set(['jpg','jpeg','png','gif','webp']);
+const RES_VIDEO_EXT = new Set(['mp4','mov','webm','m4v','avi']);
+
 function previewRes(id){
   const r=RESREG[id];if(!r)return;
   const real=!!r.blob;
@@ -25,14 +28,13 @@ function previewRes(id){
   box.dataset.previewUrl='';
   box.innerHTML='';
   // Chỉ preview ảnh và video phổ biến, các định dạng khác tải xuống
-  if(['jpg','jpeg','png','gif','webp'].includes(ext)){
+  const image=RES_IMAGE_EXT.has(ext),video=RES_VIDEO_EXT.has(ext);
+  if(image||video){
     const url=URL.createObjectURL(r.blob);box.dataset.previewUrl=url;
-    box.innerHTML=`<div class='res-preview'><div style='font-weight:600;margin-bottom:6px'>${esc(r.name)}</div><img src='${url}' style='max-width:100%;max-height:320px;border:1px solid var(--line);border-radius:10px'><div class='row' style='margin-top:8px;gap:8px'><button class='btn light' onclick='dlRes("${resId(r)}")'>${ic('download',16)}<span>Tải xuống</span></button></div></div>`;
-    setTimeout(()=>{if(box.dataset.previewUrl===url)URL.revokeObjectURL(url);},60000);return;
-  }
-  if(['mp4','mov','webm','m4v','avi'].includes(ext)){
-    const url=URL.createObjectURL(r.blob);box.dataset.previewUrl=url;
-    box.innerHTML=`<div class='res-preview'><div style='font-weight:600;margin-bottom:6px'>${esc(r.name)}</div><video controls playsinline src='${url}' style='max-width:100%;max-height:320px;border:1px solid var(--line);border-radius:10px'></video><div class='row' style='margin-top:8px;gap:8px'><button class='btn light' onclick='dlRes("${resId(r)}")'>${ic('download',16)}<span>Tải xuống</span></button></div></div>`;
+    const media=image
+      ? `<img src='${url}' style='max-width:100%;max-height:320px;border:1px solid var(--line);border-radius:10px'>`
+      : `<video controls playsinline src='${url}' style='max-width:100%;max-height:320px;border:1px solid var(--line);border-radius:10px'></video>`;
+    box.innerHTML=`<div class='res-preview'><div style='font-weight:600;margin-bottom:6px'>${esc(r.name)}</div>${media}<div class='row' style='margin-top:8px;gap:8px'><button class='btn light' onclick='dlRes("${resId(r)}")'>${ic('download',16)}<span>Tải xuống</span></button></div></div>`;
     setTimeout(()=>{if(box.dataset.previewUrl===url)URL.revokeObjectURL(url);},60000);return;
   }
   // Các định dạng khác (pdf, doc, docx, xlsx, pptx, cpp, zip,…): tải xuống
@@ -41,15 +43,13 @@ function previewRes(id){
 
 /* Icon theo loại file đính kèm */
 function fileIcon(ext){
-  const img=['jpg','jpeg','png','gif','webp'];
-  const vid=['mp4','mov','webm','m4v','avi'];
   const pdf=['pdf'];
   const doc=['doc','docx'];
   const xls=['xls','xlsx'];
   const ppt=['ppt','pptx'];
   const code=['c','cpp','h','hpp','js','ts','py','java','php','rb','go','rs','swift','kt','cs','sh','bat','sql','html','htm','css','json','xml','csv','md','txt','log','ini','yaml','yml','toml'];
-  if(img.includes(ext))return 'file-image';
-  if(vid.includes(ext))return 'file-video';
+  if(RES_IMAGE_EXT.has(ext))return 'file-image';
+  if(RES_VIDEO_EXT.has(ext))return 'file-video';
   if(pdf.includes(ext))return 'file-pdf';
   if(doc.includes(ext))return 'file-text';
   if(xls.includes(ext))return 'file-spreadsheet';

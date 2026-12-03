@@ -24,7 +24,6 @@ button.btn.grp-btn{width:40px;min-width:40px;height:40px;border-radius:12px;disp
 .grp-item[hidden]{display:none}
 /* ===== Thay đổi 39: nhập mục tiêu bằng tệp/văn bản/giáo án + soạn đề từ giáo án ===== */
 
-#objOv .dlg{max-height:88vh;overflow:auto}
 #objOv textarea,#apText{width:100%;min-height:120px}
 .upbox .row .btn{white-space:nowrap}
 /* ===== Thay đổi 40: cột Điều chỉnh (sửa/xoá) và sửa tại chỗ trong bảng xem trước ===== */
@@ -36,7 +35,7 @@ tr.obj-editing td{padding:6px 8px}
 
 /* Hộp thoại “Tải mục tiêu lên”: căn giữa màn hình, giới hạn chiều cao để nội dung dài vẫn cuộn được. */
 .ov.obj-ov{place-items:center;padding:24px 16px;overflow:auto;overscroll-behavior:contain}
-.ov.obj-ov .dlg{width:min(720px,94vw);max-width:min(720px,94vw);max-height:calc(100vh - 48px);overflow:auto;animation:none!important}
+.ov.obj-ov .dlg{width:min(720px,94vw);max-width:none;max-height:calc(100vh - 48px);overflow:auto;animation:none!important}
 .ov.obj-ov #objImpBody{min-height:236px}
 .ov.obj-ov .row.between{flex-wrap:nowrap}
 .ov.obj-ov .row.between>h2{flex:1 1 auto;min-width:0}

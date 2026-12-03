@@ -172,13 +172,13 @@ function dbLessonObjectives(lesson, objectives) {
   const rows = objectives.map((o) => `<li><span class="db-obj-code">${h(o.code)}</span><span class="db-obj-text">${h(o.description)}</span>
     <span class="row">${dbBtn('Sửa', 'editObjective', { id: o.id }, 'light mini')}${dbBtn('Xóa', 'deleteObjective', { id: o.id }, 'light mini danger-soft')}</span></li>`).join('');
   return `<section class="panel">
-    <div class="row between"><div><h3>Mục tiêu cần đạt</h3><p class="lead">Mục tiêu được dùng để gắn câu hỏi và theo dõi mức độ nắm vững.</p></div><span class="pill plain">${objectives.length} mục tiêu</span></div>
-    ${rows ? `<ul class="db-objectives">${rows}</ul>` : `<div class="folder-empty">Chưa có mục tiêu cho bài học này.</div>`}
+    <div class="row between"><div><h3>Mục tiêu cần đạt</h3><p class="lead">Mục tiêu được dùng để gắn câu hỏi và theo dõi mức độ nắm vững.</p></div><span class="row">${dbBtn('Nhập nhanh từ giáo án', 'importObjectives', { lesson: lesson.id }, 'light mini')}<span class="pill plain">${objectives.length} mục tiêu</span></span></div>
     <form data-act="createObjective" data-lesson="${h(lesson.id)}" class="db-form-row db-add-row" novalidate>
       ${dbField('Mã', 'db-oc-' + h(lesson.id), `<input id="db-oc-${h(lesson.id)}" name="code" maxlength="20" value="${h(dbNextObjectiveCode(objectives))}" class="db-input-code" required>`)}
       ${dbField('Mục tiêu mới', 'db-od-' + h(lesson.id), `<input id="db-od-${h(lesson.id)}" name="description" maxlength="500" placeholder="Nhập điều học sinh cần đạt" required>`)}
       <button type="submit" class="btn light">${ic('plus', 16)}Thêm mục tiêu</button>${dbFormError()}
     </form>
+    ${rows ? `<ul class="db-objectives">${rows}</ul>` : `<div class="folder-empty">Chưa có mục tiêu cho bài học này.</div>`}
   </section>`;
 }
 /* ===== Xem trước tài liệu =====
@@ -248,7 +248,6 @@ function dbLessonResources(l, resources) {
   </li>`;
   }).join('');
   return `<div class="db-files"><span class="db-label">Tài liệu${dbIsTeacher() ? '' : ' của bài học'}</span>
-    ${items ? `<ul class="db-filelist">${items}</ul>` : '<p class="muted">Chưa có tài liệu nào.</p>'}
     ${dbIsTeacher() ? `<form data-act="uploadResource" data-lesson="${h(l.id)}" class="db-form-row db-add-row" novalidate>
       <input type="file" id="db-rf-${h(l.id)}" name="file" class="db-input-file" aria-label="Chọn tệp tài liệu cho bài học ${h(l.title)}">
       <button type="submit" class="btn light">Tải tài liệu lên</button><span class="muted">Mọi định dạng (doc, xlsx, pptx, tệp code, video, âm thanh…), tối đa 50 MB.</span>${dbFormError()}
@@ -258,6 +257,7 @@ function dbLessonResources(l, resources) {
       ${dbField('Tên hiển thị', 'db-rlt-' + h(l.id), `<input id="db-rlt-${h(l.id)}" name="title" maxlength="200" placeholder="Để trống = tự đặt tên">`)}
       <button type="submit" class="btn light">Thêm liên kết</button>${dbFormError()}
     </form>` : ''}
+    ${items ? `<ul class="db-filelist">${items}</ul>` : '<p class="muted">Chưa có tài liệu nào.</p>'}
   </div>`;
 }
 /* Thùng rác của lớp (chỉ giáo viên): mục đã xóa mềm, bấm Khôi phục để đưa trở lại. */
@@ -619,6 +619,36 @@ DB_ACT.createObjective = (form) => dbRun(form, async (v) => {
   if (DB.data.objectives.some((x) => x.lesson_id === lessonId && x.code === o.code)) throw new Error('Mã ' + o.code + ' đã có trong bài học này.');
   await dbCall(EducMindDB.createObjective({ lesson_id: lessonId, ...o }));
 }, 'Đã thêm mục tiêu.');
+DB_ACT.importObjectives = (el) => {
+  const lesson = DB.data.lessons.find((x) => x.id === el.dataset.lesson);
+  if (!lesson) throw new Error('Không tìm thấy bài học cần nhập mục tiêu.');
+  const existing = DB.data.objectives.filter((x) => x.lesson_id === lesson.id);
+  dbOpenDialog({
+    title: 'Nhập nhanh mục tiêu từ giáo án',
+    wide: true,
+    okLabel: 'Nhập mục tiêu',
+    body: dbField('Dán nội dung giáo án', 'db-import-objectives-text',
+      `<textarea id="db-import-objectives-text" name="text" rows="10" maxlength="20000" placeholder="I. MỤC TIÊU&#10;- Trình bày được ...&#10;- Phân biệt được ..." required></textarea>`,
+      'Mỗi dòng bắt đầu bằng dấu “-” sẽ được nhập thành một mục tiêu. Các dòng khác sẽ bị bỏ qua.'),
+    onOk: async (v) => {
+      const descriptions = String(v.text || '').split(/\r?\n/)
+        .map((line) => /^\s*-\s+(.+?)\s*$/.exec(line))
+        .filter(Boolean)
+        .map((match) => match[1].trim());
+      if (!descriptions.length) throw new Error('Không tìm thấy mục tiêu nào. Hãy đảm bảo mỗi mục tiêu nằm trên dòng bắt đầu bằng dấu “-”.');
+      const tooLong = descriptions.findIndex((description) => description.length > 500);
+      if (tooLong !== -1) throw new Error('Mục tiêu thứ ' + (tooLong + 1) + ' vượt quá giới hạn 500 ký tự.');
+      const known = existing.slice();
+      const rows = descriptions.map((description) => {
+        const code = dbNextObjectiveCode(known);
+        known.push({ code });
+        return { lesson_id: lesson.id, code, description };
+      });
+      await dbCall(EducMindDB.createObjectives(rows));
+      toast('Đã nhập ' + rows.length + ' mục tiêu.');
+    },
+  });
+};
 DB_ACT.editObjective = async (el) => {
   const o = DB.data.objectives.find((x) => x.id === el.dataset.id);
   let evidenceLocked = false;
@@ -748,8 +778,26 @@ function dbTrashRestore(it) {
 }
 async function dbTrashPurge(it) {
   try {
-    await dbCall(EducMindDB.purgeTrashedItem(it.type, it.id));
-    return true;
+    const objects = await dbCall(EducMindDB.purgeTrashedItem(it.type, it.id));
+    const storageFailures = [];
+    for (const object of objects || []) {
+      const remove = object.bucket_name === 'educmind-resources'
+        ? EducMindDB.removeResourceFile
+        : object.bucket_name === 'educmind-submissions'
+          ? EducMindDB.removeSubmissionFile
+          : null;
+      if (!remove) {
+        storageFailures.push(`${object.bucket_name}/${object.object_path}: kho tệp không được hỗ trợ`);
+        continue;
+      }
+      try {
+        await dbCall(remove(object.object_path));
+      } catch (e) {
+        dbLogError(e);
+        storageFailures.push(`${object.object_path}: ${dbErrText(e)}`);
+      }
+    }
+    return { deleted: true, storageFailures };
   } catch (e) {
     if (e.raw && e.raw.code === '23503') return false;
     throw e;
@@ -771,34 +819,42 @@ function dbRunTrashBulk(action) {
   if (!items.length) return;
   const order = action === 'restore'
     ? { topic: 0, lesson: 1, assignment: 2, question: 3 }
-    : { assignment: 0, question: 1, lesson: 2, topic: 3 };
+    : { question: 0, assignment: 1, lesson: 2, topic: 3 };
   items.sort((a, b) => order[a.type] - order[b.type]);
   const restore = action === 'restore';
   dbConfirm(
     restore ? 'Khôi phục tất cả mục?' : 'Xóa sạch thùng rác?',
     restore
       ? `Khôi phục ${items.length} mục trong lớp đang chọn.`
-      : `Thử xóa vĩnh viễn ${items.length} mục trong lớp đang chọn. Mục còn dữ liệu phụ thuộc sẽ được giữ lại; bài nộp, điểm và dữ liệu học tập không bị xóa.`,
+      : `Xóa vĩnh viễn ${items.length} mục trong lớp đang chọn cùng toàn bộ nội dung, bài nộp, câu trả lời, điểm và dữ liệu học tập liên quan. Thao tác này không thể hoàn tác.`,
     restore ? 'Khôi phục tất cả' : 'Xóa sạch',
     async () => {
       let succeeded = 0;
       const blocked = [];
+      const storageFailures = [];
       try {
         for (const item of items) {
           if (restore) {
             await dbTrashRestore(item);
             succeeded++;
-          } else if (await dbTrashPurge(item)) {
-            succeeded++;
           } else {
-            blocked.push(item);
+            const result = await dbTrashPurge(item);
+            if (result) {
+              succeeded++;
+              storageFailures.push(...result.storageFailures);
+            } else {
+              blocked.push(item);
+            }
           }
         }
       } catch (e) {
         try { await dbRefreshTrashData(); } catch (refreshError) { dbLogError(refreshError); }
         throw new Error(`Đã xử lý ${succeeded} mục trước khi dừng do lỗi: ${dbErrText(e)}`);
       }
-      toast(dbTrashOperationSummary(action, succeeded, blocked));
+      const storageWarning = storageFailures.length
+        ? ` Không xóa được ${storageFailures.length} tệp khỏi kho lưu trữ; dữ liệu cơ sở dữ liệu đã bị xóa. ${storageFailures[0].slice(0, 120)}`
+        : '';
+      toast(dbTrashOperationSummary(action, succeeded, blocked) + storageWarning);
     },
     !restore,
   );
@@ -841,22 +897,21 @@ DB_ACT.deleteTrashItem = (el) => dbRun(el, async () => {
   if (!it) throw new Error('Không tìm thấy mục cần xóa.');
   const dependencies = await dbCall(EducMindDB.trashItemDependencies(it.type, it.id));
   const linked = dependencies.filter((dependency) => Number(dependency.item_count) > 0);
-  if (linked.length) {
-    const rows = linked.map((dependency) => `<li><strong>${h(dependency.label)}: ${Number(dependency.item_count)}</strong><br><span class="muted">${h(dependency.impact)}</span></li>`).join('');
-    const historyNote = linked.some((dependency) => dependency.preserves_history)
-      ? '<p class="muted">Lịch sử bài nộp, chấm điểm, bằng chứng học tập hoặc tạo nội dung được bảo toàn; không thể xóa mục này bằng cách xóa các dữ liệu lịch sử đó.</p>'
-      : '<p class="muted">Hệ thống không tự xóa các liên kết nội dung này.</p>';
-    dbOpenDialog({
-      title: 'Chưa thể xóa vĩnh viễn',
-      wide: true,
-      body: `<p>Mục “${h(it.title || '')}” còn dữ liệu liên quan. Các mục dưới đây đang chặn thao tác:</p><ul>${rows}</ul><p class="muted">Không có dữ liệu nào bị xóa.</p>${historyNote}`,
-    });
-    return false;
-  }
-  dbConfirm('Xóa vĩnh viễn?', `Không tìm thấy dữ liệu liên quan cho “${h(it.title || '')}”. Thao tác này không thể hoàn tác.`, 'Xóa vĩnh viễn', async () => {
-    if (!await dbTrashPurge(it)) throw new Error('Dữ liệu liên quan đã thay đổi sau bước kiểm tra. Không có dữ liệu nào bị xóa; hãy kiểm tra lại mục này trong thùng rác.');
-    toast('Đã xóa vĩnh viễn mục này.');
-  }, true);
+  const rows = linked.map((dependency) => `<li><strong>${h(dependency.label)}: ${Number(dependency.item_count)}</strong></li>`).join('');
+  dbOpenDialog({
+    title: 'Xóa vĩnh viễn?',
+    wide: true,
+    danger: true,
+    okLabel: 'Xóa vĩnh viễn',
+    body: `<p>Mục “${h(it.title || '')}” sẽ bị xóa cùng mọi nội dung và lịch sử liên quan${linked.length ? `, gồm:` : '.'}</p>${linked.length ? `<ul>${rows}</ul>` : ''}<p class="muted">Bài nộp, câu trả lời, điểm, bằng chứng học tập và tệp đính kèm liên quan cũng sẽ bị xóa. Xóa câu hỏi sẽ gỡ câu hỏi và câu trả lời của nó khỏi mọi bài đang dùng nhưng giữ nguyên các bài đó. Xóa bài tập hoặc mục cha sẽ xóa các câu hỏi thuộc chúng; câu hỏi được dùng ở nơi khác cũng sẽ bị gỡ khỏi các bài đó, nhưng các bài vẫn được giữ. Thao tác này không thể hoàn tác.</p>`,
+    onOk: async () => {
+      const result = await dbTrashPurge(it);
+      if (!result) throw new Error('Không thể xóa do dữ liệu liên quan đã thay đổi. Hãy tải lại thùng rác và thử lại.');
+      toast(result.storageFailures.length
+        ? `Đã xóa mục và dữ liệu liên quan, nhưng không xóa được ${result.storageFailures.length} tệp khỏi kho lưu trữ: ${result.storageFailures[0].slice(0, 90)}`
+        : 'Đã xóa vĩnh viễn mục này và dữ liệu liên quan.');
+    },
+  });
   return false;
 });
 DB_ACT.restoreAllTrash = () => dbRunTrashBulk('restore');

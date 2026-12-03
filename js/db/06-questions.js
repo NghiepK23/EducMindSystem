@@ -116,7 +116,7 @@ DB_PAGES.questions = {
     });
     return `<section class="panel" aria-labelledby="db-h-q">
       <div class="row between"><div><h2 id="db-h-q">Câu hỏi của lớp</h2><p class="lead">${d.questions.length} câu hỏi</p></div>
-        <div class="row">${dbBtn('Xuất Excel', 'exportQuestions', {}, 'light')}</div></div>
+        <div class="row">${dbBtn('Xuất Excel', 'exportQuestions', {}, 'light')}${d.questions.length ? `<button type="button" class="btn light icon-only danger-soft" data-iconified="1" data-act="deleteAllQuestions" aria-label="Xóa tất cả câu hỏi" title="Xóa tất cả câu hỏi">${ic('trash', 18)}<span class="sr">Xóa tất cả câu hỏi</span></button>` : ''}</div></div>
       <div class="db-create-source" aria-label="Chọn cách tạo câu hỏi">
         <article class="db-create-source-card">
           <h3>Nhập từ Excel hoặc Word</h3>
@@ -216,7 +216,7 @@ function dbQuestionForm(d, q) {
       ${matchingRows}
       <div class="db-only" data-for="TRUE_FALSE">${dbField('Đáp án đúng', 'db-qf-tf', `<select id="db-qf-tf" name="tf"><option value="">Chọn đáp án</option><option value="true" ${tf === 'true' ? 'selected' : ''}>Đúng</option><option value="false" ${tf === 'false' ? 'selected' : ''}>Sai</option></select>`)}</div>
       <div class="db-only" data-for="SHORT_ANSWER ESSAY">${dbField('Đáp án tham khảo (không bắt buộc)', 'db-qf-ref', `<textarea id="db-qf-ref" name="ref" rows="2" maxlength="2000">${h(ref)}</textarea>`, 'Câu trả lời ngắn và tự luận do giáo viên chấm tay. Học sinh không nhìn thấy đáp án tham khảo.')}</div>
-      ${dbField('Giải thích đáp án (tùy chọn)', 'db-qf-explain', `<textarea id="db-qf-explain" name="explain" rows="3" maxlength="2000">${h(q ? q.explain || '' : '')}</textarea>`, 'Hiển thị sau khi trả lời trong chế độ Đua tốc độ và Sinh tồn.') }
+      ${dbField('Giải thích đáp án (tùy chọn)', 'db-qf-explain', `<textarea id="db-qf-explain" name="explain" rows="3" maxlength="2000">${h(q ? q.explain || '' : '')}</textarea>`, 'Hiển thị sau khi học sinh kiểm tra đáp án trong bài tập.') }
       <div class="field"><span class="db-label">Mục tiêu mà câu hỏi đánh giá</span>${objectivePicker}</div>
       ${dbFormError()}
       <div class="row db-form-actions">${dbBtn('Hủy', 'go', cancelTarget, 'light')}<button type="submit" class="btn">${q ? 'Lưu thay đổi' : returnToAssessment ? 'Lưu và thêm vào bài kiểm tra' : 'Thêm câu hỏi'}</button></div>
@@ -476,6 +476,23 @@ DB_ACT.deleteQuestion = (el) => {
     await dbCall(EducMindDB.updateQuestion(q.id, { deleted_at: new Date().toISOString() }));
     toast('Đã xóa câu hỏi.');
   }, true);
+};
+DB_ACT.deleteAllQuestions = () => {
+  const questions = DB.data.questions || [];
+  if (!questions.length) {
+    toast('Ngân hàng chưa có câu hỏi để xóa.');
+    return;
+  }
+  dbConfirm(
+    `Xóa tất cả ${questions.length} câu hỏi?`,
+    'Tất cả câu hỏi trong ngân hàng của lớp đang chọn sẽ bị ẩn khỏi danh sách; bộ lọc hiện tại không ảnh hưởng. Kết quả các lượt làm đã có vẫn được giữ.',
+    'Xóa tất cả câu hỏi',
+    async () => {
+      const deleted = await dbCall(EducMindDB.softDeleteQuestions(DB.course.id, new Date().toISOString()));
+      toast(deleted.length ? `Đã xóa ${deleted.length} câu hỏi khỏi ngân hàng.` : 'Ngân hàng không còn câu hỏi để xóa.');
+    },
+    true,
+  );
 };
 
 /* ----- Xuất / nhập ngân hàng câu hỏi bằng Excel, CSV hoặc Word ----- */

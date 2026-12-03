@@ -1,5 +1,5 @@
 /* EducMind · js/06-shell.js
-   Điều hướng (đăng nhập demo, đăng xuất, đổi trang, đổi lớp) và khung giao diện: thanh trên, thanh bên. */
+   Điều hướng (đăng nhập, đăng xuất, đổi trang, đổi lớp) và khung giao diện: thanh trên, thanh bên. */
 /* ===== Điều hướng ===== */
 function login(){logged=true;focusId='pageTitle';render()}
 function logout(){const wasBackend=!!(sess&&sess.backend);logged=false;role='T';sess=null;dlg=null;taking=false;authMode='login';authErr='';authMsg='';focusId='loginBtn';layer4BgOpen=false;stuLessonView=null;stuLessonTab='goals';folderTopicId=null;folderLessonName=null;folderModule='goals';if(wasBackend){if(typeof dbReset==='function')dbReset();if(supabaseClient)supabaseClient.auth.signOut().catch(console.error)}render()}
@@ -16,7 +16,7 @@ function shell(content){
   <header class="top">
     ${brandLogoHtml()}
     <span class="spacer"></span>
-    <div class='user'>${avatarPickerHtml(avatarHtml())}<span>${esc(acctName())}${role==='S'?' · lớp '+esc(c.id):' · Giáo viên Tin học'}</span></div>${notifBtn()}${themeBtn()}<button class='btn light' onclick='openAccount()'>Tài khoản</button>
+    <div class='user'>${avatarPickerHtml(avatarHtml())}<span>${esc(acctName())}${role==='S'?' · lớp '+esc(c.id):''}</span></div>${notifBtn()}${themeBtn()}<button class='btn light' onclick='openAccount()'>Tài khoản</button>
     <button class="btn light" onclick="logout()">${ic('logout',16)}Đăng xuất</button>
   </header>
   <div class="layout ${role==='T'?'teacher-layout':''} ${sidebarCollapsed?'sidebar-collapsed':''} ${dlg?'has-dialog':''}" style="--sidebar-width:${sidebarWidth}px">
@@ -25,7 +25,6 @@ function shell(content){
     </nav>
     <button type="button" class="side-toggle" onclick="toggleSidebar()" aria-label="${sidebarCollapsed?'Mở rộng':'Thu gọn'} thanh điều hướng" title="${sidebarCollapsed?'Mở rộng':'Thu gọn'} thanh điều hướng" aria-expanded="${!sidebarCollapsed}"><span aria-hidden="true">${sidebarCollapsed?'»':'«'}</span></button>
     <main class="main" id="main">
-      ${sess&&!sess.backend?`<div class="notice" role="status" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;margin-bottom:10px"><b>⚠️ Dữ liệu mẫu — chỉ trong phiên này</b><div>Bạn đang dùng tài khoản thử nghiệm: mọi thao tác chỉ nằm trong bộ nhớ và <b>mất khi tải lại trang</b>. Muốn lưu dữ liệu thật, hãy Đăng xuất rồi bấm “Tạo tài khoản”.</div></div>`:''}
       <div class="head">
         <div>
           <h1 id="pageTitle" tabindex="-1">${title()}</h1>

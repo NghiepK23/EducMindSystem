@@ -1,5 +1,5 @@
 /* EducMind · js/db/10-home.js
-   Trang Tổng quan của giáo viên và học sinh, và trang Lịch sử chỉnh sửa (chỉ giáo viên). */
+   Trang Tổng quan của giáo viên và học sinh. */
 
 DB_PAGES.home = {
   title: 'Tổng quan',
@@ -282,70 +282,3 @@ function dbHomeStudent(d) {
   </div>`;
 }
 
-/* ===== Lịch sử chỉnh sửa (giáo viên) ===== */
-const DB_REV_ENTITY = {
-  course_topics: 'Chủ đề', lessons: 'Bài học', learning_objectives: 'Mục tiêu', resources: 'Tài liệu', assignments: 'Bài tập', rubric_criteria: 'Tiêu chí chấm',
-  assignment_objectives: 'Mục tiêu của bài tập', questions: 'Câu hỏi', question_objectives: 'Mục tiêu của câu hỏi', assessments: 'Bài kiểm tra',
-  assessment_questions: 'Câu hỏi trong đề', assignment_submissions: 'Điểm bài tập', rubric_scores: 'Điểm theo tiêu chí', submission_answers: 'Điểm câu trả lời',
-};
-const DB_REV_ACTION = { CREATE: ['Tạo', 'good'], UPDATE: ['Sửa', 'prog'], DELETE: ['Xóa', 'need'], SOFT_DELETE: ['Xóa', 'need'], RESTORE: ['Khôi phục', 'good'], PUBLISH: ['Xuất bản', 'good'], UNPUBLISH: ['Gỡ xuất bản', 'plain'], GRADE: ['Chấm điểm', 'prog'] };
-DB_PAGES.history = {
-  title: 'Lịch sử chỉnh sửa',
-  sub: 'Máy chủ tự ghi mỗi lần giáo viên thay đổi nội dung hoặc điểm của lớp. Lịch sử không sửa và không xóa được từ giao diện.',
-  async load() {
-    const [revisions, content] = await Promise.all([dbCall(EducMindDB.listRevisions(DB.classId, 200)), dbLoadContent()]);
-    return { revisions, ...content };
-  },
-  view(d) {
-    const objById = dbById(d.objectives);
-    const what = (r) => {
-      const s = r.after_state || r.before_state || {};
-      if (r.action === 'GRADE') { const b = r.before_state || {}, a = r.after_state || {}; return 'Điểm ' + (b.score == null ? 'chưa chấm' : dbNum(b.score)) + ' → ' + (a.score == null ? 'chưa chấm' : dbNum(a.score)); }
-      if (s.objective_id && objById[s.objective_id]) {
-        const o = objById[s.objective_id];
-        return `${o.code} · ${o.description}`;
-      }
-      return String(s.title || s.content || s.description || s.file_name || s.code || '').slice(0, 140);
-    };
-    const rows = d.revisions.map((r) => {
-      const actionLabel = (DB_REV_ACTION[r.action] || [r.action, 'plain'])[0], entityLabel = DB_REV_ENTITY[r.entity_type] || r.entity_type;
-      const summary = what(r), date = dbDateTime(r.created_at);
-      return `<tr data-history-row data-history-action="${h(r.action)}" data-history-entity="${h(r.entity_type)}" data-history-search="${h(`${date} ${actionLabel} ${entityLabel} ${summary}`.toLowerCase())}">
-        <td>${date}</td><td>${dbPill(actionLabel, (DB_REV_ACTION[r.action] || [r.action, 'plain'])[1])}</td><td>${h(entityLabel)}</td><td>${h(summary)}</td></tr>`;
-    });
-    const filters = rows.length ? `<div class="row db-filter">
-      <label class="sr" for="db-history-search">Tìm lịch sử chỉnh sửa</label><input id="db-history-search" type="search" placeholder="Tìm theo nội dung hoặc thời điểm" data-input="filterHistory">
-      <label class="sr" for="db-history-entity">Lọc theo đối tượng</label><select id="db-history-entity" data-change="filterHistory"><option value="">Mọi đối tượng</option>${Object.entries(DB_REV_ENTITY).map(([k, label]) => `<option value="${h(k)}">${h(label)}</option>`).join('')}</select>
-      <label class="sr" for="db-history-action">Lọc theo thao tác</label><select id="db-history-action" data-change="filterHistory"><option value="">Mọi thao tác</option>${Object.entries(DB_REV_ACTION).map(([k, value]) => `<option value="${h(k)}">${h(value[0])}</option>`).join('')}</select>
-      ${dbBtn('Xóa bộ lọc', 'clearHistoryFilters', {}, 'light mini')}
-    </div>` : '';
-    return `<section class="panel" aria-labelledby="db-h-h"><h2 id="db-h-h">Thay đổi gần đây</h2><p class="lead">${d.revisions.length ? d.revisions.length + ' thay đổi gần nhất của lớp.' : ''}</p>
-      ${filters}
-      ${rows.length ? dbTable(['Thời điểm', 'Thao tác', 'Đối tượng', 'Nội dung'], [...rows, '<tr class="db-history-no-results" hidden><td colspan="4">Không tìm thấy thay đổi phù hợp.</td></tr>'], 'Lịch sử chỉnh sửa') : dbEmpty('Chưa có thay đổi nào được ghi.')}
-      ${rows.length ? `<p class="muted" id="db-history-count" aria-live="polite">${rows.length} thay đổi</p>` : ''}
-    </section>`;
-  },
-};
-DB_ACT.filterHistory = () => {
-  const input = document.getElementById('db-history-search'), entity = document.getElementById('db-history-entity'), action = document.getElementById('db-history-action');
-  if (!input || !entity || !action) return;
-  const text = input.value.trim().toLowerCase();
-  let visible = 0;
-  document.querySelectorAll('#main tbody tr[data-history-row]').forEach((row) => {
-    const show = (!entity.value || row.dataset.historyEntity === entity.value) && (!action.value || row.dataset.historyAction === action.value) && (!text || row.dataset.historySearch.includes(text));
-    row.hidden = !show;
-    if (show) visible++;
-  });
-  const count = document.getElementById('db-history-count'), empty = document.querySelector('.db-history-no-results');
-  if (count) count.textContent = `${visible} / ${(DB.data.revisions || []).length} thay đổi`;
-  if (empty) empty.hidden = visible !== 0;
-};
-DB_ACT.clearHistoryFilters = () => {
-  const input = document.getElementById('db-history-search'), entity = document.getElementById('db-history-entity'), action = document.getElementById('db-history-action');
-  if (!input || !entity || !action) return;
-  input.value = '';
-  entity.value = '';
-  action.value = '';
-  DB_ACT.filterHistory();
-  input.focus();
-};

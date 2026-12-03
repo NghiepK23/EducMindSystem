@@ -17,7 +17,7 @@ function openAccount(){
       {k:'av',label:'Màu ảnh đại diện',sel:AV_THEMES.map(x=>x[1]),val:curTheme},
       {k:'ph',label:'Tải ảnh đại diện lên (tệp ảnh, tối đa 2 MB)',file:true,accept:'image/*'},
       {k:'bg',label:'Ảnh nền cho layer 4 (tối đa 2 MB)',file:true,accept:'image/*'}
-    ].concat(role==='T'?[{k:'aik',label:'Khoá API Gemini',val:(a.aiKey||''),pw:true}]:[]),
+    ].concat(role==='T'?[{k:'aik',label:'Khoá API Gemini (trích mục tiêu)',val:(a.aiKey||''),pw:true}]:[]),
     ok:v=>{
       const nm=String(v.n||'').trim();
       if(nm.length<2)return 'Tên hiển thị phải có ít nhất 2 ký tự.';

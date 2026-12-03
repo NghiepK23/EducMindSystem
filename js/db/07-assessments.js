@@ -258,7 +258,7 @@ function dbAssessmentQuestionsTab(d, e, aq, locked) {
       <button type="button" class="db-assessment-source is-active" data-act="assessmentSource" data-source="bank" aria-pressed="true"><b>Ngân hàng câu hỏi</b><span>Chọn câu có sẵn và lọc theo dạng, độ khó hoặc nội dung.</span></button>
       ${locked ? '' : `<button type="button" class="db-assessment-source" data-act="go" data-page="questions" data-edit="new" data-return_to="assessment" data-assessment_id="${h(e.id)}" data-lesson_id="${h(e.lesson_id || '')}" data-source="manual"><b>Soạn câu hỏi mới</b><span>Tạo câu hỏi thủ công; câu mới sẽ được thêm vào đề sau khi lưu.</span></button>
       <button type="button" class="db-assessment-source" data-act="assessmentSource" data-source="file" aria-pressed="false"><b>Nhập Excel / Word</b><span>Xem trước dữ liệu, rồi nhập và thêm câu hợp lệ vào đề.</span></button>
-      <button type="button" class="db-assessment-source" data-act="go" data-page="ai" data-lesson_id="${h(e.lesson_id || '')}" data-return_assessment_id="${h(e.id)}" data-source="ai"><b>Tạo bằng AI</b><span>Duyệt câu AI vào ngân hàng, quay lại đây để chọn vào đề.</span></button>`}
+      `}
     </div>
     <div data-assessment-source-panel="bank">
       ${locked ? `<div class="notice">${ic('lock', 16)}<div>Đã có học sinh làm bài nên không thể thêm, gỡ hoặc đổi điểm câu hỏi. Thứ tự câu vẫn có thể điều chỉnh.</div></div>` : picker}
