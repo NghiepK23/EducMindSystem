@@ -291,7 +291,7 @@ tbody tr:hover{background:var(--fill)}
 .login .logo-mark{box-shadow:none}
 .login h1{margin-top:12px;font-size:1.75rem}
 .login .sub{font-size:.9375rem}
-.login-theme-toggle{border-radius:9px;box-shadow:none}
+#app .login .login-theme-toggle{border-radius:9px;box-shadow:none;color:var(--ink)}
 .login-bg-trigger,.app-bg-trigger{border-radius:9px;box-shadow:var(--shadow)}
 .view.enter{animation:none}
 @media(max-width:900px){
@@ -409,4 +409,685 @@ tbody tr:hover{background:var(--fill)}
   .learning-loop-profiles{grid-template-columns:1fr}
   .learning-cycle{grid-template-columns:1fr}
   .learning-cycle li{min-height:auto}
+}
+
+#app .teacher-dashboard .td-welcome{
+  min-height:148px;
+  padding:18px clamp(18px,2.4vw,26px);
+  border-radius:12px;
+}
+#app .teacher-dashboard .td-welcome-copy{max-width:70%}
+#app .teacher-dashboard .td-welcome h2{margin:4px 0;font-size:clamp(22px,2.4vw,28px);letter-spacing:-.02em}
+#app .teacher-dashboard .td-welcome p{max-width:52ch;font-size:.875rem}
+#app .teacher-dashboard .td-welcome-art{width:38%;opacity:.4}
+#app .teacher-dashboard .td-eyebrow{
+  color:var(--muted);
+  font-size:.76rem;
+  font-weight:650;
+  letter-spacing:0;
+  text-transform:none;
+}
+#app .teacher-dashboard .td-welcome .td-eyebrow{color:#c6e8df}
+#app .teacher-dashboard .td-dashboard-grid{gap:24px 32px}
+#app .teacher-dashboard .td-panel{
+  margin:0;
+  padding:16px 0 0;
+  border:0;
+  border-top:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .teacher-dashboard .td-panel h4{
+  color:var(--ink);
+  font-size:.82rem;
+  font-weight:650;
+  letter-spacing:0;
+  text-transform:none;
+}
+#app .teacher-dashboard .td-metrics{
+  gap:0;
+  border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+}
+#app .teacher-dashboard .td-metric{
+  position:relative;
+  overflow:visible;
+  grid-template-columns:24px minmax(0,1fr);
+  gap:3px 8px;
+  min-height:78px;
+  padding:12px clamp(8px,1.3vw,16px);
+  border:0;
+  border-right:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .teacher-dashboard .td-metric:last-child{border-right:0}
+#app .teacher-dashboard .td-metric:nth-child(n){--td-accent:var(--brand)}
+#app .teacher-dashboard .td-metric::after{display:none}
+#app .teacher-dashboard .td-metric-icon{
+  width:24px;
+  height:24px;
+  border-radius:0;
+  background:transparent;
+  color:var(--brand-ink);
+}
+#app .teacher-dashboard .td-metric-icon.is-good,
+#app .teacher-dashboard .td-highlight-icon.is-good{background:transparent;color:var(--good)}
+#app .teacher-dashboard .td-metric-icon.is-warn,
+#app .teacher-dashboard .td-insight-mark.is-warn,
+#app .teacher-dashboard .td-highlight-icon.is-amber{background:transparent;color:var(--need)}
+#app .teacher-dashboard .td-metric>small{
+  overflow:visible;
+  text-overflow:clip;
+  white-space:normal;
+}
+#app .teacher-dashboard .td-task-icon,
+#app .teacher-dashboard .td-deadline-icon,
+#app .teacher-dashboard .td-insight-mark,
+#app .teacher-dashboard .td-highlight-icon,
+#app .teacher-dashboard .td-activity-icon{
+  border-radius:0;
+  background:transparent;
+  color:var(--brand-ink);
+}
+#app .teacher-dashboard .td-analytics-summary{
+  gap:0;
+  border-bottom:1px solid var(--line);
+}
+#app .teacher-dashboard .td-analytics-summary>div{
+  padding:8px 10px;
+  border:0;
+  border-right:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-dashboard .td-analytics-summary>div:last-child{border-right:0}
+#app .teacher-dashboard .td-analytics-summary span{
+  overflow:visible;
+  text-overflow:clip;
+  white-space:normal;
+}
+#app .teacher-dashboard .td-period{
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-dashboard .td-chart-legend i{background:var(--brand-ink)}
+#app .teacher-dashboard .td-chart-line-assignment,
+#app .teacher-dashboard .td-chart-point.is-assignment{stroke:var(--brand-ink)}
+#app .teacher-dashboard .td-chart-point.is-assignment{fill:var(--brand-ink)}
+#app .teacher-dashboard .td-chart-line-assessment,
+#app .teacher-dashboard .td-chart-point.is-assessment{stroke:var(--good)}
+#app .teacher-dashboard .td-chart-point.is-assessment{fill:var(--good)}
+#app .teacher-dashboard .td-chart-legend i.is-assessment{background:var(--good)}
+#app .teacher-dashboard .td-highlight-row>strong{
+  padding:0;
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-dashboard .td-class-progress{
+  padding:12px 0 0;
+  border:0;
+  border-top:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+}
+@media(max-width:1000px){
+  #app .teacher-dashboard .td-metric{border-right:0}
+  #app .teacher-dashboard .td-metric:nth-child(odd){border-right:1px solid var(--line)}
+  #app .teacher-dashboard .td-metric:nth-child(-n+2){border-bottom:1px solid var(--line)}
+}
+@media(max-width:560px){
+  #app .teacher-dashboard .td-analytics-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #app .teacher-dashboard .td-analytics-summary>div:nth-child(odd){border-right:1px solid var(--line)}
+  #app .teacher-dashboard .td-analytics-summary>div:nth-child(even){border-right:0}
+  #app .teacher-dashboard .td-analytics-summary>div:nth-child(-n+2){border-bottom:1px solid var(--line)}
+}
+@media(max-width:380px){
+  #app .teacher-dashboard .td-metric:not(:last-child){border-right:0;border-bottom:1px solid var(--line)}
+}
+
+#app .teacher-layout .main .view>.panel{
+  border-radius:12px;
+  box-shadow:none;
+}
+#app .teacher-layout .view .work-card{
+  padding:12px 0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:0 .5px 0 var(--line);
+}
+#app .teacher-layout .view .work-card[open]>summary{
+  box-shadow:0 .5px 0 var(--line);
+}
+#app .teacher-layout .view .db-work-meta{
+  gap:0;
+  border-top:1px solid var(--line);
+}
+#app .teacher-layout .view .db-work-meta>span{
+  padding:10px;
+  border:0;
+  border-right:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-layout .view .db-work-meta>span:last-child{border-right:0}
+#app .teacher-layout .view .db-work-meta small{
+  font-weight:600;
+  letter-spacing:0;
+  text-transform:none;
+}
+#app .teacher-layout .view .db-key-facts>div{
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .teacher-layout .view .db-key-facts>.db-fact-score{
+  background:transparent;
+  box-shadow:inset 0 -2px var(--brand);
+}
+#app .teacher-layout .view .db-pf-bar{
+  padding:10px 0 16px;
+  border:0;
+  border-bottom:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .teacher-layout .view .db-lesson.db-pf-group{
+  margin-top:12px;
+  padding:0;
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-layout .view .db-pf-head{
+  padding:10px 0;
+  border-bottom:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-layout .view .db-pf-head:focus-visible{
+  background:var(--fill);
+  outline:2px solid var(--brand);
+  outline-offset:2px;
+}
+#app .teacher-layout .view .db-pf-chip{
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:transparent;
+}
+#app .teacher-layout .view .db-pf-chip[aria-expanded="true"]{
+  border-color:transparent;
+  background:var(--brand-soft);
+}
+#app .teacher-layout .view .db-pf-content .item{
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-layout .view .db-create-source{
+  gap:0;
+  border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+}
+#app .teacher-layout .view .db-create-source-card{
+  padding:14px;
+  border:0;
+  border-right:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-layout .view .db-create-source-card:last-child{border-right:0}
+#app .teacher-layout .view .db-create-source-compact .db-create-source-card:has(input:checked){
+  background:var(--brand-soft);
+  box-shadow:inset 3px 0 var(--brand);
+}
+#app .teacher-layout .view .db-class-member-add,
+#app .teacher-layout .view .db-class-import{
+  padding:12px 0;
+  border:0;
+  border-top:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-layout .view .classcard.selected{
+  border-radius:10px;
+  box-shadow:inset 3px 0 var(--brand);
+}
+#app .teacher-layout .view .db-cal{
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  gap:4px;
+}
+#app .teacher-layout .view .db-cal-head{
+  color:var(--muted);
+  font-weight:600;
+}
+#app .teacher-layout .view .db-cal-cell{
+  min-height:48px;
+  border-color:transparent;
+  border-radius:8px;
+  background:transparent;
+}
+#app .teacher-layout .view .db-cal-cell:focus-visible{
+  background:var(--fill);
+  outline:2px solid var(--brand);
+  outline-offset:2px;
+}
+#app .teacher-layout .view .db-cal-cell.has-ev:not(.sel){
+  border-color:transparent;
+  background:var(--brand-soft);
+  color:var(--brand-ink);
+}
+#app .teacher-layout .view .db-cal-cell.today:not(.sel){
+  outline:1px solid var(--brand-ink);
+  outline-offset:-1px;
+}
+#app .teacher-layout .view .db-cal-cell.sel{
+  border-color:var(--brand);
+  background:var(--brand);
+  color:#fff;
+}
+#app .teacher-layout .view .db-cal-dot{background:var(--brand-ink)}
+#app .teacher-layout .view .db-cal-cell.sel .db-cal-dot{background:#fff;color:var(--brand-ink)}
+#app .teacher-layout .view .db-sched-list{gap:0}
+#app .teacher-layout .view .db-sched-item{
+  padding:12px 8px;
+  border:0;
+  border-top:1px solid var(--line);
+  border-left:3px solid var(--line-strong);
+  border-radius:0;
+  background:transparent;
+}
+#app .teacher-layout .view .db-sched-item.prio-0{border-left-color:var(--err-ink)}
+#app .teacher-layout .view .db-sched-item.prio-1{border-left-color:var(--need)}
+#app .teacher-layout .view .db-sched-item.prio-2{border-left-color:var(--brand-ink)}
+#app .teacher-layout .view .db-sched-item.prio-3{border-left-color:var(--line-strong)}
+#app .teacher-layout .view .db-sched-badge{
+  padding:0;
+  border-radius:0;
+  background:transparent;
+  color:var(--muted);
+}
+#app .teacher-layout .view .db-sched-item.prio-0 .db-sched-badge{color:var(--err-ink)}
+#app .teacher-layout .view .db-sched-item.prio-1 .db-sched-badge{color:var(--need)}
+#app .teacher-layout .view .db-sched-item.prio-2 .db-sched-badge{color:var(--brand-ink)}
+
+@media(max-width:620px){
+  #app .teacher-layout .view .db-work-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #app .teacher-layout .view .db-work-meta>span{
+    border-right:0;
+    border-bottom:1px solid var(--line);
+  }
+  #app .teacher-layout .view .db-work-meta>span:nth-child(odd){border-right:1px solid var(--line)}
+  #app .teacher-layout .view .db-work-meta>span:last-child{border-bottom:0}
+  #app .teacher-layout .view .db-create-source-card{
+    border-right:0;
+    border-bottom:1px solid var(--line);
+  }
+  #app .teacher-layout .view .db-create-source-card:last-child{border-bottom:0}
+}
+
+#app .layout:not(.teacher-layout) .main .view>.panel{
+  border-radius:12px;
+  box-shadow:none;
+}
+#app .layout:not(.teacher-layout) .view .sd-dashboard-grid{gap:22px 28px}
+#app .layout:not(.teacher-layout) .view .sd-db-panel{
+  padding:16px 0 0;
+  border:0;
+  border-top:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .layout:not(.teacher-layout) .view .sd-db-panel .td-eyebrow,
+#app .layout:not(.teacher-layout) .view .sd-subsection-title{
+  letter-spacing:0;
+  text-transform:none;
+}
+#app .layout:not(.teacher-layout) .view .sd-metrics{
+  gap:0;
+  border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+}
+#app .layout:not(.teacher-layout) .view .sd-metric{
+  --sd-accent:var(--brand);
+  min-height:82px;
+  padding:12px clamp(8px,1.3vw,16px);
+  border:0;
+  border-right:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .layout:not(.teacher-layout) .view .sd-metric::after{display:none}
+#app .layout:not(.teacher-layout) .view .sd-metric-icon{
+  border-radius:0;
+  background:transparent;
+  color:var(--brand-ink);
+}
+#app .layout:not(.teacher-layout) .view .sd-metric-icon.is-good{color:var(--good)}
+#app .layout:not(.teacher-layout) .view .sd-metric-progress{background:var(--track)}
+#app .layout:not(.teacher-layout) .view .sd-metric-progress i{background:var(--brand)}
+#app .layout:not(.teacher-layout) .view .sd-db-gaps .td-insight,
+#app .layout:not(.teacher-layout) .view .sd-db-rec{
+  padding:10px 0;
+  border:0;
+  border-bottom:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .layout:not(.teacher-layout) .view .sd-db-gaps .td-insight:last-child,
+#app .layout:not(.teacher-layout) .view .sd-db-rec:last-child{border-bottom:0}
+#app .layout:not(.teacher-layout) .view .sd-goal-breakdown{margin-top:16px}
+
+#app .layout:not(.teacher-layout) .view .db-work-meta{
+  display:flex;
+  flex-wrap:wrap;
+  gap:0;
+  border-top:1px solid var(--line);
+}
+#app .layout:not(.teacher-layout) .view .db-work-meta>span{
+  flex:1 1 145px;
+  padding:10px;
+  border:0;
+  border-right:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+}
+#app .layout:not(.teacher-layout) .view .db-work-meta>span:last-child{border-right:0}
+#app .layout:not(.teacher-layout) .view .db-work-meta small{
+  font-weight:600;
+  letter-spacing:0;
+  text-transform:none;
+}
+#app .layout:not(.teacher-layout) .view .db-key-facts>div{
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .layout:not(.teacher-layout) .view .db-key-facts>.db-fact-score{
+  background:transparent;
+  box-shadow:inset 0 -2px var(--brand);
+}
+#app .layout:not(.teacher-layout) .view .db-task{
+  padding:14px 0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:0 -1px var(--line);
+}
+#app .layout:not(.teacher-layout) .view .db-task:first-of-type{box-shadow:none}
+#app .layout:not(.teacher-layout) .view .db-pf-content .db-task>.row.between{
+  display:grid;
+  grid-template-columns:minmax(0,1.4fr) minmax(250px,1fr);
+  align-items:start;
+  gap:16px;
+}
+#app .layout:not(.teacher-layout) .view .db-pf-content .db-task>.row.between>.row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:flex-start;
+  justify-content:flex-start;
+  gap:6px;
+}
+
+#app .layout:not(.teacher-layout) .view .db-pf-bar{
+  padding:10px 0 16px;
+  border:0;
+  border-bottom:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .layout:not(.teacher-layout) .view .db-lesson.db-pf-group{
+  margin-top:12px;
+  padding:0;
+  border-radius:0;
+  background:transparent;
+}
+#app .layout:not(.teacher-layout) .view .db-pf-head{
+  padding:10px 0;
+  border-bottom:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+}
+#app .layout:not(.teacher-layout) .view .db-pf-head:hover{background:var(--fill)}
+#app .layout:not(.teacher-layout) .view .db-pf-head:focus-visible{
+  outline:2px solid var(--brand);
+  outline-offset:2px;
+}
+#app .layout:not(.teacher-layout) .view .db-pf-content .item,
+#app .layout:not(.teacher-layout) .view .db-pf-content .db-mrow{
+  border-radius:0;
+  background:transparent;
+}
+#app .layout:not(.teacher-layout) .view .db-pf-content .db-mrow{
+  margin-top:0;
+  padding:12px 4px;
+  border-bottom:1px solid var(--line);
+}
+
+#app .layout:not(.teacher-layout) .view .db-cal{
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  gap:4px;
+}
+#app .layout:not(.teacher-layout) .view .db-cal-head{color:var(--muted);font-weight:600}
+#app .layout:not(.teacher-layout) .view .db-cal-cell{
+  min-height:48px;
+  border-color:transparent;
+  border-radius:8px;
+  background:transparent;
+}
+#app .layout:not(.teacher-layout) .view .db-cal-cell:focus-visible{
+  background:var(--fill);
+  outline:2px solid var(--brand);
+  outline-offset:2px;
+}
+#app .layout:not(.teacher-layout) .view .db-cal-cell.has-ev:not(.sel){
+  border-color:transparent;
+  background:var(--brand-soft);
+  color:var(--brand-ink);
+}
+#app .layout:not(.teacher-layout) .view .db-cal-cell.today:not(.sel){
+  outline:1px solid var(--brand-ink);
+  outline-offset:-1px;
+}
+#app .layout:not(.teacher-layout) .view .db-cal-cell.sel{
+  border-color:var(--brand);
+  background:var(--brand);
+  color:#fff;
+}
+#app .layout:not(.teacher-layout) .view .db-cal-dot{background:var(--brand-ink)}
+#app .layout:not(.teacher-layout) .view .db-cal-cell.sel .db-cal-dot{background:#fff;color:var(--brand-ink)}
+#app .layout:not(.teacher-layout) .view .db-sched-list{gap:0}
+#app .layout:not(.teacher-layout) .view .db-sched-item{
+  padding:12px 8px;
+  border:0;
+  border-top:1px solid var(--line);
+  border-left:3px solid var(--line-strong);
+  border-radius:0;
+  background:transparent;
+}
+#app .layout:not(.teacher-layout) .view .db-sched-item.prio-0{border-left-color:var(--err-ink)}
+#app .layout:not(.teacher-layout) .view .db-sched-item.prio-1{border-left-color:var(--need)}
+#app .layout:not(.teacher-layout) .view .db-sched-item.prio-2{border-left-color:var(--brand-ink)}
+#app .layout:not(.teacher-layout) .view .db-sched-item.prio-3{border-left-color:var(--line-strong)}
+#app .layout:not(.teacher-layout) .view .db-sched-badge{
+  padding:0;
+  border-radius:0;
+  background:transparent;
+  color:var(--muted);
+}
+#app .layout:not(.teacher-layout) .view .db-sched-item.prio-0 .db-sched-badge{color:var(--err-ink)}
+#app .layout:not(.teacher-layout) .view .db-sched-item.prio-1 .db-sched-badge{color:var(--need)}
+#app .layout:not(.teacher-layout) .view .db-sched-item.prio-2 .db-sched-badge{color:var(--brand-ink)}
+
+#app .layout:not(.teacher-layout) .view .db-metrics{
+  gap:0;
+  border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+}
+#app .layout:not(.teacher-layout) .view .db-metrics>.metric{
+  min-width:0;
+  padding:12px 14px;
+  border:0;
+  border-right:1px solid var(--line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#app .layout:not(.teacher-layout) .view .db-metrics>.metric:last-child{border-right:0}
+#app .layout:not(.teacher-layout) .view .db-metrics .mi{
+  background:var(--brand-soft);
+  color:var(--brand-ink);
+}
+#app .layout:not(.teacher-layout) .view .db-scroll .tablewrap{
+  border:0;
+  border-top:1px solid var(--line);
+  border-radius:0;
+  box-shadow:none;
+}
+#app .layout:not(.teacher-layout) .view .classcard{
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--surface);
+  box-shadow:none;
+}
+#app .layout:not(.teacher-layout) .view .classcard:hover{background:var(--fill);transform:none}
+#app .layout:not(.teacher-layout) .view .classcard.selected{
+  box-shadow:inset 3px 0 var(--brand);
+}
+
+@media(max-width:1000px){
+  #app .layout:not(.teacher-layout) .view .sd-metric{border-right:0}
+  #app .layout:not(.teacher-layout) .view .sd-metric:nth-child(odd){border-right:1px solid var(--line)}
+  #app .layout:not(.teacher-layout) .view .sd-metric:nth-child(-n+2){border-bottom:1px solid var(--line)}
+}
+@media(max-width:620px){
+  #app .layout:not(.teacher-layout) .view .db-pf-content .db-task>.row.between{
+    grid-template-columns:minmax(0,1fr);
+    gap:10px;
+  }
+  #app .layout:not(.teacher-layout) .view .db-pf-content .db-task>.row.between>.row{align-items:center}
+  #app .layout:not(.teacher-layout) .view .db-work-meta>span{
+    flex-basis:50%;
+    border-right:0;
+    border-bottom:1px solid var(--line);
+  }
+  #app .layout:not(.teacher-layout) .view .db-work-meta>span:nth-child(odd){border-right:1px solid var(--line)}
+  #app .layout:not(.teacher-layout) .view .db-work-meta>span:last-child{border-bottom:0}
+  #app .layout:not(.teacher-layout) .view .db-metrics>.metric{
+    flex-direction:column;
+    align-items:flex-start;
+  }
+  #app .layout:not(.teacher-layout) .view .db-metrics>.metric:nth-child(odd){border-right:1px solid var(--line)}
+  #app .layout:not(.teacher-layout) .view .db-metrics>.metric:nth-child(even){border-right:0}
+  #app .layout:not(.teacher-layout) .view .db-metrics>.metric:nth-child(-n+2){border-bottom:1px solid var(--line)}
+  #app .layout:not(.teacher-layout) .view .db-sched-item{flex-wrap:wrap}
+}
+@media(max-width:380px){
+  #app .layout:not(.teacher-layout) .view .sd-metric:not(:last-child){border-right:0;border-bottom:1px solid var(--line)}
+}
+
+#app .layout:not(.teacher-layout) .view .db-lesson.db-pf-group{
+  overflow:hidden;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--surface);
+}
+#app .layout:not(.teacher-layout) .view .db-pf-head{
+  min-height:52px;
+  padding:12px 16px;
+  border-bottom:1px solid var(--line);
+  background:var(--fill);
+}
+#app .layout:not(.teacher-layout) .view .db-pf-head[aria-expanded="false"]{border-bottom:0}
+#app .layout:not(.teacher-layout) .view .db-pf-content{padding:10px 14px 14px}
+#app .layout:not(.teacher-layout) .view .db-pf-content .db-mrow{
+  grid-template-columns:minmax(0,1.4fr) minmax(100px,.8fr) auto;
+  gap:10px 16px;
+  margin-top:8px;
+  padding:14px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--surface);
+}
+#app .layout:not(.teacher-layout) .view .db-mrow-text{
+  min-width:0;
+  line-height:1.5;
+}
+#app .layout:not(.teacher-layout) .view .db-mrow-bar{min-width:0}
+#app .layout:not(.teacher-layout) .view .db-mrow-val{
+  justify-self:end;
+  text-align:right;
+}
+#app .layout:not(.teacher-layout) .view .db-evidence-detail,
+#app .layout:not(.teacher-layout) .view .db-mrow>.muted{
+  grid-column:1/-1;
+}
+#app .layout:not(.teacher-layout) .view .db-evidence-detail{
+  margin-top:2px;
+  padding-top:10px;
+  border-top:1px solid var(--line);
+}
+#app .layout:not(.teacher-layout) .view .db-evidence-detail summary{
+  padding:3px 0 7px;
+  color:var(--brand-ink);
+  font-size:.875rem;
+  font-weight:650;
+  cursor:pointer;
+}
+#app .layout:not(.teacher-layout) .view .db-evidence-row{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto minmax(125px,auto);
+  align-items:center;
+  gap:8px 14px;
+  padding:9px 0;
+  border-top:1px solid var(--line);
+  font-size:.875rem;
+  line-height:1.4;
+}
+#app .layout:not(.teacher-layout) .view .db-evidence-row>span{
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+#app .layout:not(.teacher-layout) .view .db-evidence-row>b{
+  color:var(--brand-ink);
+  white-space:nowrap;
+}
+#app .layout:not(.teacher-layout) .view .db-evidence-row>small{
+  color:var(--muted);
+  text-align:right;
+  white-space:nowrap;
+}
+@media(max-width:700px){
+  #app .layout:not(.teacher-layout) .view .db-pf-content .db-mrow{
+    grid-template-columns:minmax(0,1fr) auto;
+  }
+  #app .layout:not(.teacher-layout) .view .db-mrow-bar{grid-column:1/-1}
+  #app .layout:not(.teacher-layout) .view .db-mrow-val{grid-column:2;grid-row:1}
+  #app .layout:not(.teacher-layout) .view .db-evidence-row{
+    grid-template-columns:minmax(0,1fr) auto;
+  }
+  #app .layout:not(.teacher-layout) .view .db-evidence-row>small{
+    grid-column:1/-1;
+    text-align:left;
+  }
+}
+@media(max-width:560px){
+  #app .layout:not(.teacher-layout) .view .db-pf-content .db-mrow{
+    grid-template-columns:minmax(0,1fr);
+  }
+  #app .layout:not(.teacher-layout) .view .db-mrow-val{
+    grid-column:1;
+    grid-row:auto;
+    justify-self:start;
+    text-align:left;
+    white-space:normal;
+  }
 }

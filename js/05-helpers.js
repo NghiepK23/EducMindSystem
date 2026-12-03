@@ -9,6 +9,91 @@ const avg=c=>mean(c.students.map(sAvg));
 const openGaps=c=>c.students.flatMap(s=>s.gaps.map((g,j)=>({s,j,g})).filter(x=>x.g.status==='OPEN'));
 const gaps=c=>c.goals.map((g,i)=>({g,i,m:c.scores[i],n:c.students.filter(s=>s.gaps[i].status==='OPEN').length})).filter(x=>x.n>0);
 const needHelp=c=>c.students.filter(s=>s.mastery.some(v=>v!=null)&&sAvg(s)<.5);
+/* Âm thanh cho trò chơi bài tập. Khởi tạo Web Audio chỉ sau thao tác người dùng
+   để tránh bị trình duyệt chặn autoplay. */
+const DbSfx = (() => {
+  let context = null;
+  let musicTimer = null;
+  let enabled = true;
+  try {
+    enabled = localStorage.getItem('educmind.assignment.sound') !== 'off';
+  } catch (_) {}
+
+  function getContext() {
+    if (!enabled) return null;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    if (!context) context = new AudioContextClass();
+    if (context.state === 'suspended') context.resume().catch(() => {});
+    return context;
+  }
+
+  function tone(frequency, duration = 0.12, volume = 0.05, delay = 0) {
+    const ctx = getContext();
+    if (!ctx) return;
+    const start = ctx.currentTime + delay;
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(frequency, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    oscillator.connect(gain);
+    gain.connect(ctx.destination);
+    oscillator.start(start);
+    oscillator.stop(start + duration + 0.02);
+  }
+
+  function stopAssignmentMusic() {
+    if (musicTimer) clearInterval(musicTimer);
+    musicTimer = null;
+  }
+
+  function startAssignmentMusic() {
+    stopAssignmentMusic();
+    if (!enabled) return;
+    let step = 0;
+    const notes = [523.25, 659.25, 783.99, 659.25];
+    const play = () => {
+      tone(notes[step % notes.length], 0.09, 0.025);
+      step += 1;
+    };
+    play();
+    musicTimer = setInterval(play, 900);
+  }
+
+  function playAssignment(kind) {
+    if (!enabled) return;
+    if (kind === 'right') {
+      tone(523.25, 0.12, 0.06);
+      tone(659.25, 0.12, 0.06, 0.12);
+      tone(783.99, 0.16, 0.06, 0.24);
+    } else if (kind === 'wrong') {
+      tone(220, 0.18, 0.05);
+      tone(174.61, 0.22, 0.05, 0.16);
+    } else {
+      tone(440, 0.08, 0.035);
+    }
+  }
+
+  function toggleAssignment() {
+    enabled = !enabled;
+    try {
+      localStorage.setItem('educmind.assignment.sound', enabled ? 'on' : 'off');
+    } catch (_) {}
+    if (!enabled) stopAssignmentMusic();
+    return enabled;
+  }
+
+  return {
+    get assignmentEnabled() { return enabled; },
+    toggleAssignment,
+    playAssignment,
+    startAssignmentMusic,
+    stopAssignmentMusic,
+  };
+})();
 /* Mức nắm vững: <40% Cần ôn · 40–69% Đang tiến bộ · ≥70% Vững (như bản gốc) */
 const tier=v=>v<.4?'need':v<.7?'prog':'good';
 const TIER={need:{label:'Cần ôn',icon:'alert'},prog:{label:'Đang tiến bộ',icon:'trend'},good:{label:'Vững',icon:'check'}};

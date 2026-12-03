@@ -124,8 +124,8 @@ function dbHomeTrendChart(d) {
   const dayLabels = trend.labels.map((label, i) => `<text class="td-chart-axis-label" x="${x(i)}" y="207" text-anchor="middle">${label}</text>`).join('');
   return `<svg class="td-activity-chart" viewBox="0 0 680 220" role="img" aria-label="Lượt nộp bài theo ngày trong 7 ngày qua. Bài tập: ${trend.assignments.join(', ')}. Bài kiểm tra: ${trend.assessments.join(', ')}.">
     <defs>
-      <linearGradient id="td-assignment-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#35b8f2" stop-opacity=".28"></stop><stop offset="1" stop-color="#35b8f2" stop-opacity="0"></stop></linearGradient>
-      <linearGradient id="td-assessment-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#b46bff" stop-opacity=".24"></stop><stop offset="1" stop-color="#b46bff" stop-opacity="0"></stop></linearGradient>
+      <linearGradient id="td-assignment-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--brand-ink)" stop-opacity=".28"></stop><stop offset="1" stop-color="var(--brand-ink)" stop-opacity="0"></stop></linearGradient>
+      <linearGradient id="td-assessment-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--good)" stop-opacity=".24"></stop><stop offset="1" stop-color="var(--good)" stop-opacity="0"></stop></linearGradient>
     </defs>
     ${grid}
     <path class="td-chart-area td-chart-area-assignment" d="${area(trend.assignments)}"></path>
@@ -178,7 +178,7 @@ function dbHomeTeacher(d) {
   const dueRows = upcoming.slice(0, 3).map((a) => `<div class="td-deadline-row"><span class="td-deadline-icon">${ic('calendar', 16)}</span><span><b>${h(a.title)}</b><small>Hạn ${dbDateTime(a.due_at)} · ${(subsBy[a.id] || []).length}/${d.members.length} đã nộp</small></span>${dbBtn('Mở', 'go', { page: 'assignments', id: a.id }, 'light mini')}</div>`).join('')
     + openExams.slice(0, 2).map((e) => `<div class="td-deadline-row"><span class="td-deadline-icon is-violet">${ic('assessments', 16)}</span><span><b>${h(e.title)}</b><small>Đang mở · đóng ${dbDateTime(e.close_at)}</small></span>${dbBtn('Mở', 'go', { page: 'assessments', id: e.id, tab: 'attempts' }, 'light mini')}</div>`).join('');
   return `<div class="teacher-dashboard">
-    <section class="td-welcome"><div class="td-welcome-copy"><span class="td-eyebrow">TRUNG TÂM QUẢN LÝ GIẢNG DẠY · ${h(dbClass()?.name || 'LỚP ĐANG CHỌN')}</span><h2>${dashboardGreeting()}, ${h(dbName(DB.me))}</h2><p>Toàn cảnh hoạt động dạy học và những việc cần ưu tiên trong lớp của thầy/cô.</p>
+    <section class="td-welcome"><div class="td-welcome-copy"><span class="td-eyebrow">Lớp học · ${h(dbClass()?.name || 'Đang chọn')}</span><h2>Chào ${h(dbName(DB.me))}</h2><p>Theo dõi tiến độ, học sinh cần hỗ trợ và bài tập sắp đến hạn.</p>
       <div class="td-welcome-actions">${dbBtn(ic('assignments', 17) + 'Tạo bài tập', 'go', { page: 'assignments', edit: 'new' })}${dbBtn(ic('lessons', 17) + 'Soạn bài', 'go', { page: 'content' }, 'light')}</div></div><span class="td-welcome-art" aria-hidden="true"><img src="assets/student-characters.png" alt=""></span></section>
     <section class="td-metrics" aria-label="Tổng quan giảng dạy">
       <article class="td-metric"><span class="td-metric-icon">${ic('classes', 19)}</span><span class="td-metric-label">Lớp phụ trách</span><b>${DB.classes.length}</b><small>${h(dbClass()?.name || 'Chưa chọn lớp')}</small></article>
@@ -187,29 +187,28 @@ function dbHomeTeacher(d) {
       <article class="td-metric"><span class="td-metric-icon is-warn">${ic('students', 19)}</span><span class="td-metric-label">Học sinh cần hỗ trợ</span><b>${studentsToSupport}</b><small>Theo các mục tiêu đang mở</small></article>
     </section>
     <div class="td-dashboard-grid">
-      <section class="panel td-panel td-analytics"><header class="td-section-head"><div><span class="td-eyebrow">PHÂN TÍCH HỌC TẬP</span><h3>Tiến độ và kết quả lớp học</h3></div>${dbBtn('Báo cáo chi tiết', 'go', { page: 'report' }, 'light mini')}</header>
-        <div class="td-analytics-summary"><div><span>Bài tập đã giao</span><b>${activeAssignments.length}</b></div><div><span>Tổng lượt đã nộp</span><b>${completedPairs.size}</b></div><div><span>Mức nắm vững TB</span><b>${d.mastery.length ? dbPct(avg) : '—'}</b></div><div><span>Lượt kiểm tra đã chấm</span><b>${gradedTests.length}</b></div></div>
+      <section class="panel td-panel td-analytics"><header class="td-section-head"><div><span class="td-eyebrow">Tiến độ học tập</span><h3>Tiến độ và kết quả lớp học</h3></div>${dbBtn('Báo cáo chi tiết', 'go', { page: 'report' }, 'light mini')}</header>
+        <div class="td-analytics-summary"><div><span>Bài tập đã giao</span><b>${activeAssignments.length}</b></div><div><span>Tổng lượt đã nộp</span><b>${completedPairs.size}</b></div><div><span>Mức nắm vững trung bình</span><b>${d.mastery.length ? dbPct(avg) : '—'}</b></div><div><span>Lượt kiểm tra đã chấm</span><b>${gradedTests.length}</b></div></div>
         <div class="td-trend-head"><h4>Hoạt động học tập</h4><span class="td-period">${ic('calendar', 14)}7 ngày qua</span></div>
         <div class="td-chart-legend"><span><i class="is-assignment"></i>Bài tập nộp</span><span><i class="is-assessment"></i>Bài kiểm tra nộp</span></div>
         ${dbHomeTrendChart(d)}
         <div class="td-assignment-breakdown"><h4>Tỷ lệ nộp theo bài tập</h4>${completionRows || `<div class="td-empty">Chưa có bài tập đã xuất bản để phân tích.</div>`}</div>
       </section>
-      <section class="panel td-panel td-insights"><header class="td-section-head"><div><span class="td-eyebrow">PHÂN TÍCH GIẢNG DẠY</span><h3>Điểm nổi bật</h3></div>${dbBtn('Phân tích', 'go', { page: 'gaps' }, 'light mini')}</header>
+      <section class="panel td-panel td-insights"><header class="td-section-head"><div><span class="td-eyebrow">Theo dõi lớp học</span><h3>Điểm nổi bật</h3></div>${dbBtn('Phân tích', 'go', { page: 'gaps' }, 'light mini')}</header>
         ${highlightRows || `<div class="td-empty">Chưa có dữ liệu nổi bật để phân tích.</div>`}
         ${supportRows ? `<div class="td-support-list"><h4>Học sinh cần theo dõi</h4>${supportRows}</div>` : ''}
         ${!strongestObjective ? `<p class="td-panel-note">Phân tích mức nắm vững sẽ xuất hiện khi có thêm kết quả học tập.</p>` : ''}
       </section>
-      <section class="panel td-panel td-priorities"><header class="td-section-head"><div><span class="td-eyebrow">CẦN XỬ LÝ</span><h3>Việc cần ưu tiên</h3></div><span class="td-count">${waiting}</span></header>
+      <section class="panel td-panel td-priorities"><header class="td-section-head"><div><span class="td-eyebrow">Cần xử lý</span><h3>Việc cần ưu tiên</h3></div><span class="td-count">${waiting}</span></header>
         <p class="td-panel-note">${waiting ? waiting + ' bài nộp và lượt kiểm tra cần phản hồi.' : 'Không có bài nào đang chờ chấm.'}${drafts ? ' · ' + drafts + ' nội dung còn là bản nháp.' : ''}</p>
-        ${taskRows || `<div class="td-empty">Không có lượt nào đang chờ chấm.</div>`}
+        ${taskRows}
         ${!d.topics.length ? dbTodo('Lớp chưa có nội dung', 'Thêm chủ đề, bài học và mục tiêu để bắt đầu.', 'content', {}, 'Soạn bài học') : ''}
         ${!d.members.length ? dbTodo('Lớp chưa có học sinh', 'Mời học sinh tham gia lớp để bắt đầu theo dõi tiến độ.', 'classes', {}, 'Mở lớp học') : ''}
       </section>
-      <section class="panel td-panel td-deadlines"><header class="td-section-head"><div><span class="td-eyebrow">SẮP TỚI HẠN</span><h3>Hoạt động đang diễn ra</h3></div>${dbBtn('Lịch', 'go', { page: 'schedule' }, 'light mini')}</header>
+      <section class="panel td-panel td-deadlines"><header class="td-section-head"><div><span class="td-eyebrow">Sắp tới hạn</span><h3>Hoạt động đang diễn ra</h3></div>${dbBtn('Lịch', 'go', { page: 'schedule' }, 'light mini')}</header>
         ${dueRows || `<div class="td-empty">Không có hạn nộp sắp tới hoặc bài kiểm tra đang mở.</div>`}
       </section>
       <section class="panel td-panel td-recent"><header class="td-section-head"><div><h3>Hoạt động gần đây</h3></div></header>${dbHomeEventRows(d)}</section>
-      <section class="td-ai-card"><span class="td-ai-icon">${ic('spark', 18)}</span><span><b>EducMind AI</b><small>Khởi tạo câu hỏi từ mục tiêu học tập; thầy/cô duyệt trước khi sử dụng.</small></span>${dbBtn('Khám phá AI', 'go', { page: 'ai' }, 'light mini')}</section>
     </div>
   </div>`;
 }
