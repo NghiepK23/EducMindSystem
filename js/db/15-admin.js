@@ -72,7 +72,7 @@ async function dbAdminFeedbackFiles(feedback) {
       const signed = signedByPath.get(attachment.storage_path);
       return signed?.signedUrl
         ? { ...attachment, signed_url: signed.signedUrl }
-        : { ...attachment, signed_error: signed?.error || 'Không thể tạo liên kết tệp.' };
+        : { ...attachment, signed_error: signed?.error ? dbErrText(signed.error) : 'Không thể tạo liên kết tệp.' };
     }),
   }));
 }
@@ -682,7 +682,7 @@ function dbAdminSubjectName(value) {
 function dbAdminInviteResultDialog(results, source) {
   const invited = results.filter((item) => item.status === 'invited');
   const failed = results.filter((item) => item.status !== 'invited');
-  const rows = (items) => items.map((item) => `<li>${h(item.email || 'Email không hợp lệ')}${item.full_name ? ` · ${h(item.full_name)}` : ''}${item.error ? ` — ${h(item.error)}` : ''}${item.audit_error ? ` — Đã gửi lời mời nhưng ghi nhật ký thất bại: ${h(item.audit_error)}` : ''}</li>`).join('');
+  const rows = (items) => items.map((item) => `<li>${h(item.email || 'Email không hợp lệ')}${item.full_name ? ` · ${h(item.full_name)}` : ''}${item.error ? ` — ${h(backendErrorText({ message: item.error }))}` : ''}${item.audit_error ? ` — Đã gửi lời mời nhưng ghi nhật ký thất bại: ${h(backendErrorText({ message: item.audit_error }))}` : ''}</li>`).join('');
   dbOpenDialog({
     title: 'Kết quả mời người dùng',
     wide: true,

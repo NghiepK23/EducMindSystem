@@ -29,7 +29,7 @@ const EducMindDB=(()=>{
   const invokeAdmin=async(body)=>{
     const {data,error}=await supabaseClient.functions.invoke('admin-actions',{body});
     if(error){
-      if(error.name==='FunctionsFetchError')throw new Error('Không kết nối được Edge Function admin-actions. Hãy deploy function lên Supabase và kiểm tra CORS.');
+      if(error.name==='FunctionsFetchError')throw new Error('Không kết nối được chức năng quản trị trên máy chủ. Hãy kiểm tra kết nối hoặc cấu hình CORS.');
       const response=error.context;
       if(response&&typeof response.clone==='function'){
         let payload;

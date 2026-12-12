@@ -12,15 +12,15 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
-    if (!supabaseUrl || !serviceRoleKey || !anonKey) throw new Error('Missing server configuration');
+    if (!supabaseUrl || !serviceRoleKey || !anonKey) throw new Error('Máy chủ chưa được cấu hình đầy đủ.');
 
     const authHeader = req.headers.get('Authorization');
-    if (!authHeader) throw new Error('Missing authorization');
+    if (!authHeader) throw new Error('Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.');
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
-    if (userError || !userData.user) throw new Error('Unauthorized');
+    if (userError || !userData.user) throw new Error('Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.');
 
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
@@ -99,11 +99,11 @@ Deno.serve(async (req) => {
       });
     }
 
-    if (actor.role !== 'ADMIN') throw new Error('Admin permission required');
+    if (actor.role !== 'ADMIN') throw new Error('Chỉ quản trị viên mới được thực hiện thao tác này.');
 
     if (action === 'reset-account-password') {
-      if (!targetId) throw new Error('Missing user_id');
-      if (targetId === actor.id) throw new Error('Cannot reset the current administrator password');
+      if (!targetId) throw new Error('Không xác định được tài khoản cần thao tác.');
+      if (targetId === actor.id) throw new Error('Không thể đặt lại mật khẩu của chính tài khoản quản trị viên đang đăng nhập.');
       const password = String(body.password || '');
       if (password.length < 8 || password.length > 72) {
         throw new Error('Mật khẩu mặc định cần từ 8 đến 72 ký tự.');
@@ -114,8 +114,8 @@ Deno.serve(async (req) => {
         .select('id,email,role')
         .eq('id', targetId)
         .maybeSingle();
-      if (targetError || !target) throw new Error('Account not found');
-      if (target.role === 'ADMIN') throw new Error('Cannot reset an administrator password');
+      if (targetError || !target) throw new Error('Không tìm thấy tài khoản.');
+      if (target.role === 'ADMIN') throw new Error('Không thể đặt lại mật khẩu của tài khoản quản trị viên.');
 
       const { error: passwordError } = await admin.auth.admin.updateUserById(targetId, { password });
       if (passwordError) throw passwordError;
@@ -181,15 +181,15 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'lock-account' || action === 'unlock-account') {
-      if (!targetId) throw new Error('Missing user_id');
-      if (targetId === actor.id) throw new Error('Cannot lock the current administrator');
+      if (!targetId) throw new Error('Không xác định được tài khoản cần thao tác.');
+      if (targetId === actor.id) throw new Error('Không thể khóa chính tài khoản quản trị viên đang đăng nhập.');
       const { data: target, error: targetError } = await admin
         .from('profiles')
         .select('id,email,role')
         .eq('id', targetId)
         .maybeSingle();
-      if (targetError || !target) throw new Error('Account not found');
-      if (target.role === 'ADMIN') throw new Error('Cannot lock an administrator');
+      if (targetError || !target) throw new Error('Không tìm thấy tài khoản.');
+      if (target.role === 'ADMIN') throw new Error('Không thể khóa tài khoản quản trị viên.');
       const locked = action === 'lock-account';
       const { error: authError } = await admin.auth.admin.updateUserById(targetId, {
         ban_duration: locked ? '876000h' : 'none',
@@ -214,8 +214,8 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'delete-account') {
-      if (!targetId) throw new Error('Missing user_id');
-      if (targetId === actor.id) throw new Error('Cannot delete the current administrator');
+      if (!targetId) throw new Error('Không xác định được tài khoản cần thao tác.');
+      if (targetId === actor.id) throw new Error('Không thể xóa chính tài khoản quản trị viên đang đăng nhập.');
       const classHandling = body.class_handling;
       const classTransfers = body.class_transfers;
       const { data: target, error: targetError } = await admin
@@ -223,8 +223,8 @@ Deno.serve(async (req) => {
         .select('id,email,role')
         .eq('id', targetId)
         .maybeSingle();
-      if (targetError || !target) throw new Error('Account not found');
-      if (target.role === 'ADMIN') throw new Error('Cannot delete an administrator');
+      if (targetError || !target) throw new Error('Không tìm thấy tài khoản.');
+      if (target.role === 'ADMIN') throw new Error('Không thể xóa tài khoản quản trị viên.');
       if (target.role === 'TEACHER') {
         if (!['delete', 'transfer'].includes(classHandling)) {
           throw new Error('Hãy chọn có chuyển lớp giáo viên đang quản lý hay không.');
@@ -311,7 +311,7 @@ Deno.serve(async (req) => {
     if (action === 'invite-accounts') {
       const accounts = body.accounts;
       if (!Array.isArray(accounts) || accounts.length < 1 || accounts.length > 50) {
-        throw new Error('Provide between 1 and 50 accounts');
+        throw new Error('Mỗi lần cần cung cấp từ 1 đến 50 tài khoản.');
       }
       /** @type {Set<string>} */
       const seen = new Set();
@@ -331,7 +331,7 @@ Deno.serve(async (req) => {
         }
         seen.add(email);
         if (!['STUDENT', 'TEACHER'].includes(role)) {
-          results.push({ index, email, status: 'failed', error: 'Vai trò phải là STUDENT hoặc TEACHER.' });
+          results.push({ index, email, status: 'failed', error: 'Vai trò phải là Học sinh hoặc Giáo viên.' });
           continue;
         }
         if (fullName.length > 120) {
@@ -371,7 +371,7 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ results }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
-    throw new Error('Unsupported action');
+    throw new Error('Thao tác không được hỗ trợ.');
   } catch (error) {
     return new Response(JSON.stringify({ error: error?.message || String(error) }), {
       status: 400,

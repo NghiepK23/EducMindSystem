@@ -314,7 +314,7 @@ const DB_ERRORS = [
 function dbErrText(e) {
   const raw = String((e && (e.message || e.error_description)) || e || 'Lỗi không rõ');
   const hit = DB_ERRORS.find(([re]) => re.test(raw));
-  return hit ? hit[1] : raw;
+  return hit ? hit[1] : backendErrorText({ message: raw });
 }
 function dbHasDuplicateTitle(items, title, exceptId = '') {
   const key = String(title || '').trim().replace(/\s+/g, ' ').toLowerCase();

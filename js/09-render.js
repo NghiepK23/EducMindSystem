@@ -18,6 +18,6 @@ function render() {
     }
   } catch (error) {
     console.error('Render error:', error);
-    app.innerHTML = `<main class="login-wrap"><div class="login" style="padding:2rem;color:#dc2626"><h2>Lỗi hiển thị</h2><p>${String(error.message || error)}</p><button class="btn" onclick="location.reload()">Tải lại trang</button></div></main>`;
+    app.innerHTML = `<main class="login-wrap"><div class="login" style="padding:2rem;color:#dc2626"><h2>Lỗi hiển thị</h2><p>${h(backendErrorText(error))}</p><button class="btn" onclick="location.reload()">Tải lại trang</button></div></main>`;
   }
 }

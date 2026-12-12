@@ -8,18 +8,30 @@ function signupRoleChanged(value){
   if(fields)fields.hidden=authSignupRole!=='TEACHER';
 }
 function backendErrorText(e){
-  const m=String(e?.message||'');
+  const m=String(e?.message||e?.error_description||'');
+  if(/new password should be different from the old password|password should be different from the old password|new password must be different from the old password/i.test(m))return 'Mật khẩu mới phải khác mật khẩu cũ.';
   if(/Invalid login credentials/i.test(m))return 'Email hoặc mật khẩu không đúng.';
   if(/Email not confirmed/i.test(m))return 'Email chưa được xác nhận. Hãy mở thư và nhập mã xác nhận rồi đăng nhập lại.';
   if(/User already registered/i.test(m))return 'Email này đã có tài khoản.';
-  if(/Password should be at least/i.test(m))return 'Mật khẩu quá ngắn.';
+  const minimumLength=/Password should be at least\s+(\d+)\s+characters?/i.exec(m);
+  if(minimumLength)return 'Mật khẩu phải có ít nhất '+minimumLength[1]+' ký tự.';
+  if(/Password should be at least/i.test(m))return 'Mật khẩu chưa đủ độ dài.';
+  if(/password.*(?:too weak|weak password)|weak password/i.test(m))return 'Mật khẩu chưa đủ an toàn. Hãy chọn mật khẩu mạnh hơn.';
+  if(/invalid email|email address.*invalid/i.test(m))return 'Địa chỉ email không hợp lệ.';
+  if(/user not found|account not found/i.test(m))return 'Không tìm thấy tài khoản.';
+  if(/token.*(?:expired|invalid)|(?:expired|invalid).*token|otp.*(?:expired|invalid)/i.test(m))return 'Mã xác nhận không hợp lệ hoặc đã hết hạn. Hãy yêu cầu mã mới.';
+  if(/signup is disabled|signups? (?:are|is) disabled/i.test(m))return 'Hệ thống hiện không cho phép tạo tài khoản mới.';
+  if(/bucket not found/i.test(m))return 'Không tìm thấy kho lưu trữ tệp.';
+  if(/(?:failed to fetch|networkerror|load failed|network request failed)/i.test(m))return 'Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.';
   if(/Choose a subject from the supported list/i.test(m))return 'Hãy chọn môn học trong danh sách.';
   if(/rate limit|too many requests|over_email_send_rate_limit/i.test(m))return 'Hệ thống gửi quá nhiều thư trong thời gian ngắn. Hãy thử lại sau ít phút.';
-  if(/Failed to fetch|NetworkError|Load failed/i.test(m))return 'Không kết nối được Supabase. Hãy kiểm tra mạng rồi thử lại.';
-  return m||'Không thể kết nối Supabase. Hãy kiểm tra mạng và cấu hình Auth.';
+  if(/^HTTP\s+\d{3}$/i.test(m))return 'Máy chủ trả về lỗi '+m.match(/\d{3}/)[0]+'. Hãy thử lại sau.';
+  const looksEnglish=/\b(?:the|is|are|has|have|was|were|not|failed|error|invalid|missing|must|cannot|should|does|too|already|exists|denied|unable|unexpected|please|request|password|email|user|account|file|storage|bucket|database|schema|function|permission|constraint|duplicate|conflict|you|couldn't|can't|try again)\b/i.test(m)
+    ||(!/[ăâđêôơưàáạảãầấậẩẫằắặẳẵèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]/i.test(m)&&/\s/.test(m)&&/[a-z]{3,}/i.test(m));
+  return looksEnglish?'Đã xảy ra lỗi khi xử lý yêu cầu. Vui lòng thử lại. Nếu lỗi vẫn tiếp diễn, hãy liên hệ quản trị viên.':m||'Không thể kết nối Supabase. Hãy kiểm tra mạng và cấu hình xác thực.';
 }
 async function backendLogin(){
-  if(!supabaseClient){authErr='Không tải được Supabase SDK. Hãy kết nối Internet rồi tải lại trang.';render();return}
+  if(!supabaseClient){authErr='Không tải được thư viện Supabase. Hãy kết nối Internet rồi tải lại trang.';render();return}
   const em=(document.getElementById('em')?.value||'').trim().toLowerCase(),pw=document.getElementById('pw')?.value||'';
   authEmail=em;authErr='';authMsg='';
   if(!em||!pw){authErr='Nhập email và mật khẩu.';render();return}
@@ -31,7 +43,7 @@ async function backendLogin(){
 }
 /* Đăng ký: người dùng tự chọn vai trò (học sinh hoặc giáo viên). Máy chủ ghi vai trò vào hồ sơ một lần duy nhất khi tạo tài khoản. */
 async function backendSignup(){
-  if(!supabaseClient){authErr='Không tải được Supabase SDK. Hãy kết nối Internet rồi tải lại trang.';render();return}
+  if(!supabaseClient){authErr='Không tải được thư viện Supabase. Hãy kết nối Internet rồi tải lại trang.';render();return}
   try{await educmindEnsureSchoolCatalog()}catch(error){authErr='Không tải được danh sách lớp và môn học: '+backendErrorText(error);render();return}
   const name=(document.getElementById('su-name')?.value||'').trim(),email=(document.getElementById('em')?.value||'').trim().toLowerCase(),
     pw=document.getElementById('pw')?.value||'',pw2=document.getElementById('pw2')?.value||'',
@@ -74,7 +86,7 @@ async function activateBackendSession(session,isNewAccount=false){
   const {data:profile,error}=await supabaseClient.from('profiles').select('id,email,full_name,role,account_locked').eq('id',session.user.id).maybeSingle();
   if(error||!profile){
     await supabaseClient.auth.signOut();
-    authErr='Không đọc được hồ sơ tài khoản'+(error?': '+backendErrorText(error):'. Tài khoản chưa có hồ sơ trong bảng profiles.');render();return;
+    authErr='Không đọc được hồ sơ tài khoản'+(error?': '+backendErrorText(error):'. Tài khoản chưa được thiết lập đầy đủ.');render();return;
   }
   const sessionRole=profile.role==='ADMIN'?'A':profile.role==='TEACHER'?'T':profile.role==='STUDENT'?'S':'';
   if(!sessionRole){

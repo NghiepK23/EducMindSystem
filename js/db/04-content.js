@@ -804,12 +804,12 @@ async function dbRemoveResourceFiles(resources, rowsAlreadyDeleted = true) {
 }
 DB_ACT.downloadResource = async (el) => {
   const { data, error } = await EducMindDB.resourceFileUrl(el.dataset.path, el.dataset.name);
-  if (error) return toast('Không tạo được liên kết tải xuống: ' + (error.message || ''));
+  if (error) return toast('Không tạo được liên kết tải xuống: ' + dbErrText(error));
   window.open(data.signedUrl, '_blank');
 };
 DB_ACT.downloadSubmission = async (el) => {
   const { data, error } = await EducMindDB.submissionFileUrl(el.dataset.path, el.dataset.name);
-  if (error) return toast('Không tạo được liên kết tải xuống: ' + (error.message || ''));
+  if (error) return toast('Không tạo được liên kết tải xuống: ' + dbErrText(error));
   window.open(data.signedUrl, '_blank');
 };
 
@@ -829,7 +829,7 @@ DB_ACT.previewResource = async (el) => {
     return;
   }
   const { data, error } = await EducMindDB.resourceFileUrl(d.path);
-  if (error || !data) return toast('Không tạo được liên kết xem tệp: ' + ((error && error.message) || ''));
+  if (error || !data) return toast('Không tạo được liên kết xem tệp: ' + (error ? dbErrText(error) : 'Máy chủ không trả về liên kết.'));
   const kind = dbFileKind(d.name, d.mime);
   dbOpenDialog({ title: d.name, wide: true, body: dbPreviewBody(kind, data.signedUrl, d.name, 'downloadResource', d.path) });
   if (kind === 'code') dbPreviewFillCode(data.signedUrl);
@@ -837,7 +837,7 @@ DB_ACT.previewResource = async (el) => {
 DB_ACT.previewSubmission = async (el) => {
   const d = el.dataset;
   const { data, error } = await EducMindDB.submissionFileUrl(d.path);
-  if (error || !data) return toast('Không tạo được liên kết xem tệp: ' + ((error && error.message) || ''));
+  if (error || !data) return toast('Không tạo được liên kết xem tệp: ' + (error ? dbErrText(error) : 'Máy chủ không trả về liên kết.'));
   const kind = dbFileKind(d.name, '');
   dbOpenDialog({ title: d.name, wide: true, body: dbPreviewBody(kind, data.signedUrl, d.name, 'downloadSubmission', d.path) });
   if (kind === 'code') dbPreviewFillCode(data.signedUrl);
