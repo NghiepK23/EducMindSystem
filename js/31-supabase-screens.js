@@ -24,6 +24,11 @@ function backendErrorText(e){
   if(/bucket not found/i.test(m))return 'Không tìm thấy kho lưu trữ tệp.';
   if(/(?:failed to fetch|networkerror|load failed|network request failed)/i.test(m))return 'Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.';
   if(/Choose a subject from the supported list/i.test(m))return 'Hãy chọn môn học trong danh sách.';
+  const securityDelay=/For security purposes, you can only request this after\s+(\d+)\s+(second|seconds|minute|minutes|hour|hours)\.?/i.exec(m);
+  if(securityDelay){
+    const unit=/^second/i.test(securityDelay[2])?'giây':/^minute/i.test(securityDelay[2])?'phút':'giờ';
+    return 'Vì lý do bảo mật, bạn chỉ có thể yêu cầu gửi lại sau '+securityDelay[1]+' '+unit+'.';
+  }
   if(/rate limit|too many requests|over_email_send_rate_limit/i.test(m))return 'Hệ thống gửi quá nhiều thư trong thời gian ngắn. Hãy thử lại sau ít phút.';
   if(/^HTTP\s+\d{3}$/i.test(m))return 'Máy chủ trả về lỗi '+m.match(/\d{3}/)[0]+'. Hãy thử lại sau.';
   const looksEnglish=/\b(?:the|is|are|has|have|was|were|not|failed|error|invalid|missing|must|cannot|should|does|too|already|exists|denied|unable|unexpected|please|request|password|email|user|account|file|storage|bucket|database|schema|function|permission|constraint|duplicate|conflict|you|couldn't|can't|try again)\b/i.test(m)

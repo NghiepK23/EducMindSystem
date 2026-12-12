@@ -251,7 +251,7 @@ Deno.serve(async (req) => {
           ...(target.role === 'TEACHER' ? { class_handling: classHandling, requested_transfer_count: classTransfers?.length || 0 } : {}),
         },
       }).select('id').single();
-      if (auditError || !attempt) throw auditError || new Error('Could not write the account deletion audit entry');
+      if (auditError || !attempt) throw auditError || new Error('Không thể ghi nhật ký bắt đầu xóa tài khoản.');
       let transferredClasses = 0;
       if (target.role === 'TEACHER' && classHandling === 'transfer') {
         const { data: transferCount, error: transferError } = await userClient.rpc('admin_transfer_teacher_classes', {
@@ -266,7 +266,7 @@ Deno.serve(async (req) => {
             })
             .eq('id', attempt.id);
           if (failureAuditError) {
-            throw new Error(`${transferError.message}; failed to record the transfer failure in the audit log: ${failureAuditError.message}`);
+            throw new Error(`${transferError.message}. Không thể ghi nhận lỗi chuyển lớp vào nhật ký quản trị: ${failureAuditError.message}`);
           }
           throw transferError;
         }
@@ -285,7 +285,7 @@ Deno.serve(async (req) => {
           })
           .eq('id', attempt.id);
         if (failureAuditError) {
-          throw new Error(`${deleteError.message}; failed to record the failure in the audit log: ${failureAuditError.message}`);
+          throw new Error(`${deleteError.message}. Không thể ghi nhận lỗi xóa tài khoản vào nhật ký quản trị: ${failureAuditError.message}`);
         }
         if (transferredClasses) {
           throw new Error(`Đã chuyển ${transferredClasses} lớp nhưng không thể xóa tài khoản: ${deleteError.message}`);
