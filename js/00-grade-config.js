@@ -1,13 +1,11 @@
-/* Cấu hình dải khối lớp dùng chung cho giao diện. */
-const EDUCMIND_GRADE_MIN = 3;
-const EDUCMIND_GRADE_MAX = 12;
-const EDUCMIND_GRADE_RANGE_LABEL = `${EDUCMIND_GRADE_MIN}–${EDUCMIND_GRADE_MAX}`;
+/* Danh mục khối và mã lớp được nạp từ cấu hình hệ thống. */
+let EDUCMIND_GRADE_CATALOG = Array.from({ length: 10 }, (_, index) => index + 3);
+let EDUCMIND_CLASS_CATALOG = EDUCMIND_GRADE_CATALOG.flatMap((grade) =>
+  Array.from({ length: 5 }, (_, index) => `${grade}A${index + 1}`),
+);
 
 function educmindGradeValues() {
-  return Array.from(
-    { length: EDUCMIND_GRADE_MAX - EDUCMIND_GRADE_MIN + 1 },
-    (_, index) => EDUCMIND_GRADE_MIN + index,
-  );
+  return [...EDUCMIND_GRADE_CATALOG];
 }
 
 function educmindGradeOptions(selected) {
@@ -18,5 +16,26 @@ function educmindGradeOptions(selected) {
 }
 
 function educmindGradeIsValid(grade) {
-  return Number.isInteger(grade) && grade >= EDUCMIND_GRADE_MIN && grade <= EDUCMIND_GRADE_MAX;
+  return Number.isInteger(grade) && EDUCMIND_GRADE_CATALOG.includes(grade);
+}
+
+function educmindClassNamesForGrade(grade) {
+  if (!educmindGradeIsValid(grade)) return [];
+  return EDUCMIND_CLASS_CATALOG.filter((name) => educmindClassGradeNumber(name) === grade);
+}
+
+function educmindClassGradeNumber(className) {
+  const match = String(className || '').match(/^([1-9][0-9]*)A([1-9][0-9]*)$/);
+  const grade = match ? Number(match[1]) : NaN;
+  return Number.isInteger(grade) && grade <= 32767 ? grade : null;
+}
+
+function educmindClassGrade(className) {
+  const name = String(className || '');
+  const grade = educmindClassGradeNumber(name);
+  return grade != null && EDUCMIND_CLASS_CATALOG.includes(name) ? grade : null;
+}
+
+function educmindClassIsValid(className) {
+  return educmindClassGrade(className) !== null;
 }

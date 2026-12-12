@@ -11,7 +11,7 @@
   .layout>.main{min-height:calc(100vh - 84px)}
   .layout.teacher-layout:not(.sidebar-collapsed),
   .layout:not(.teacher-layout):not(.sidebar-collapsed){
-    grid-template-columns:calc(var(--sidebar-width,292px) + 18px) minmax(0,1fr)!important;
+    grid-template-columns:calc(var(--sidebar-width,232px) + 18px) minmax(0,1fr)!important;
     gap:0!important;
   }
   .layout.teacher-layout.sidebar-collapsed,
@@ -25,7 +25,7 @@
     top:72px;
     left:18px;
     bottom:16px;
-    width:var(--sidebar-width,292px);
+    width:var(--sidebar-width,232px);
     height:auto;
     min-height:0;
     max-height:calc(100vh - 88px);
@@ -135,7 +135,7 @@
   .layout>.side-toggle{
     position:fixed;
     top:50vh;
-    left:var(--tog-x,308px);
+    left:calc(18px + var(--sidebar-width,232px) - 15px);
     transform:translateY(-50%);
     z-index:90;
     display:grid;
@@ -153,7 +153,7 @@
     line-height:1;
     box-shadow:0 1px 2px rgba(0,0,0,.10),0 8px 20px -8px rgba(0,0,0,.28);
     cursor:pointer;
-    transition:transform .18s var(--ease),box-shadow .18s var(--ease),background .18s var(--ease),left .22s var(--ease);
+    transition:transform .18s var(--ease),box-shadow .18s var(--ease),background .18s var(--ease);
   }
   .layout>.side-toggle:hover{
     background:var(--surface);
@@ -182,26 +182,28 @@
 .layout>.main,.main,.view{height:auto!important;overflow:visible!important}
 .layout>.main{min-height:calc(100vh - 84px)}
 @media(min-width:901px){
-  .layout>.side{position:fixed!important;top:50%!important;left:18px!important;right:auto!important;bottom:auto!important;transform:translateY(-50%)!important;width:fit-content!important;height:max-content!important;min-height:0!important;max-width:min(360px,calc(100vw - 36px))!important;max-height:calc(100vh - 128px)!important;max-height:calc(100svh - 128px)!important;align-self:auto;margin:0!important;z-index:2147483646!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;scrollbar-width:thin}
-  .layout.sidebar-collapsed>.side{left:12px!important}
+  .layout>.side{position:fixed!important;top:50%!important;left:18px!important;right:auto!important;bottom:auto!important;transform:translateY(-50%)!important;width:var(--sidebar-width,232px)!important;height:max-content!important;min-height:0!important;max-width:min(360px,calc(100vw - 36px))!important;max-height:calc(100vh - 128px)!important;max-height:calc(100svh - 128px)!important;align-self:auto;margin:0!important;z-index:2147483646!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;scrollbar-width:thin}
+  .layout.sidebar-collapsed>.side{left:12px!important;width:84px!important}
+  .layout>.side-toggle{left:calc(18px + var(--sidebar-width,232px) - 15px)!important}
+  .layout.sidebar-collapsed>.side-toggle{left:81px!important}
 }
 @media(max-width:900px){
   .layout>.side,.teacher-layout .side,.layout:not(.teacher-layout) .side{position:sticky!important;top:56px!important;left:auto!important;bottom:auto!important;width:100%!important;height:fit-content!important;min-height:0!important;max-height:none!important;overflow:visible!important}
 }
 
-/* Layer order: fixed header > navigation > page content. Keep the original
-   56px header space in flow so fixing the header does not shift #main. */
-#app>.layout{margin-top:56px!important}
+/* Keep the navigation below the fixed account controls without adding a colored header bar. */
+#app>.layout{margin-top:66px!important}
 #app .layout>.side{z-index:2147483646!important}
 #app .layout>.main,#main{position:relative;z-index:0!important}
 
-/* Unified corner system for all interactive controls and form fields. */
-:root{--radius-control:12px}
+/* Unified corner system for controls, icon actions, and pill-shaped labels. */
+:root{--radius-control:12px;--radius-pill:999px;--radius-round:50%}
 button,.btn,
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
 select,textarea,.selectbox{
   border-radius:var(--radius-control)!important;
 }
+button.icon-only,.btn.icon-only{border-radius:var(--radius-round)!important}
 /* Separated tab buttons get the same radius; joined tab strips keep square inner seams,
    with a consistent rounded outer container. */
 .folder-tabs.split-2>button,.folder-tabs.split-3>button,
@@ -217,7 +219,7 @@ select,textarea,.selectbox{
 
 /* On compact screens the navigation moves above #main and keeps its paired toggle. */
 @media(max-width:900px){
-  #app .layout:not(.sidebar-collapsed)>.side{padding-left:clamp(52px,8vw,64px)!important;padding-right:clamp(52px,8vw,64px)!important}
+  #app .layout:not(.sidebar-collapsed)>.side{padding-left:12px!important;padding-right:112px!important}
   #app .layout>.side-toggle{
     display:grid!important;position:fixed!important;top:var(--tog-y,64px)!important;right:12px!important;left:auto!important;
     z-index:2147483646!important;place-items:center;width:40px;height:40px;min-height:40px;margin:0!important;
@@ -253,12 +255,16 @@ select,textarea,.selectbox{
 }
 #main .folder-crumb b{color:var(--ink)}
 
-/* The layer-4 image is viewport-fixed and independent of #main's content size. */
-#app .layout{position:relative;isolation:isolate;background:transparent!important}
-#app .layout::before{
-  content:"";position:fixed;inset:56px 0 0;z-index:-1;pointer-events:none;
+/* Keep the layer-4 image fixed to the viewport, outside the scrolling layout. */
+#app{position:relative;isolation:isolate;display:flow-root}
+#app::before{
+  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
   background-image:var(--layer4-bg-image,none);background-size:cover;background-position:center;background-repeat:no-repeat
 }
+:root[data-theme="dark"] #app::before{
+  filter:brightness(.65)
+}
+#app .layout{position:relative;background:transparent!important}
 
 
 /* ===== Thanh cuộn sidebar luôn hiện rõ: nhìn thấy ngay còn chức năng bên dưới để cuộn xem =====

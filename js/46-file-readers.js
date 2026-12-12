@@ -4,7 +4,7 @@
    Chỉ dùng khi chưa tải được XLSX/mammoth từ CDN: tự giải nén .xlsx/.docx và đọc bảng dữ liệu. */
 const colIdx=ref=>{const m=/^([A-Z]+)/.exec(String(ref||''));if(!m)return 0;let n=0;for(const ch of m[1])n=n*26+(ch.charCodeAt(0)-64);return n-1};
 const xdec=s=>String(s==null?'':s).replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(m,d)=>String.fromCharCode(+d)).replace(/&amp;/g,'&');
-const xjoin=s=>{const src=String(s==null?'':s);return src.split(/<\/(?:w:)?p>|<w:br\s*\/?>|<w:tab\s*\/?>/).map(seg=>{let t='';seg.replace(/<(?:w:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:w:)?t>/g,(m,g)=>{t+=g;return m});return xdec(t).trim()}).filter(Boolean).join(' ').replace(/\s+/g,' ').trim()};
+const xjoin=(s,preserveBreaks=false)=>{const src=String(s==null?'':s),joined=src.split(/<\/(?:[\w.-]+:)?p>|<(?:[\w.-]+:)?br\s*\/?>|<(?:[\w.-]+:)?tab\s*\/?>/).map(seg=>{let t='';seg.replace(/<(?:[\w.-]+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w.-]+:)?t>/g,(m,g)=>{t+=g;return m});return xdec(t).trim()}).filter(Boolean).join(preserveBreaks?'\n':' ');return preserveBreaks?joined.replace(/[ \t]+/g,' ').replace(/\n[ \t]*/g,'\n').trim():joined.replace(/\s+/g,' ').trim()};
 async function inflateRaw(u8){
   if(typeof DecompressionStream!=='undefined'&&typeof Response!=='undefined'&&typeof Blob==='function'&&Blob.prototype.stream){
     try{const ab=await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();return new Uint8Array(ab)}catch(e){}
@@ -97,38 +97,47 @@ function csvRows(text){
   if(cur!==''||r.length){r.push(cur);rows.push(r)}
   return rows.filter(x=>x.some(v=>String(v).trim()!=='')).map(x=>x.map(v=>String(v).trim()));
 }
-function xlsxRows(z){
-  const td=new TextDecoder(),sst=[];
-  const ss=z.get('xl/sharedStrings.xml');
-  if(ss)String(td.decode(ss)).replace(/<si>([\s\S]*?)<\/si>/g,(m,si)=>{sst.push(xjoin(si));return m});
-  const keys=[...z.keys()];
-  let nm='';
-  try{
-    const wb=z.get('xl/workbook.xml')?String(td.decode(z.get('xl/workbook.xml'))):'';
-    const rel=z.get('xl/_rels/workbook.xml.rels')?String(td.decode(z.get('xl/_rels/workbook.xml.rels'))):'';
-    const first=/<sheet\b[^>]*r:id="([^"]+)"/.exec(wb);
-    if(first&&rel){
-      const relRe=new RegExp('<Relationship\\b[^>]*Id="'+first[1]+'"[^>]*Target="([^"]+)"');
-      const hit=relRe.exec(rel)||new RegExp('<Relationship\\b[^>]*Target="([^"]+)"[^>]*Id="'+first[1]+'"').exec(rel);
-      if(hit){const t=hit[1].replace(/^\//,'');nm=z.has(t)?t:('xl/'+t.replace(/^\.\//,''))}
-    }
-  }catch(e){}
-  if(!nm||!z.has(nm))nm=keys.find(k=>k==='xl/worksheets/sheet1.xml')||keys.find(k=>/^xl\/worksheets\/[^/]+\.xml$/.test(k));
-  if(!nm)throw new Error('Không thấy trang tính nào trong tệp Excel.');
-  const rows=[];
-  String(td.decode(z.get(nm))).replace(/<row([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g,(m,at,body)=>{
-    const cells=[];
-    String(body==null?'':body).replace(/<c([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g,(mm,cat,cb)=>{
-      const ci=colIdx((/\sr="([A-Z]+)\d+"/.exec(cat||'')||['',''])[1]),t=(/\st="([^"]+)"/.exec(cat||'')||['',''])[1];
-      let v='';
-      if(t==='inlineStr')v=xjoin((/<is>([\s\S]*?)<\/is>/.exec(cb||'')||['',''])[1]);
-      else{const raw=(/<v>([\s\S]*?)<\/v>/.exec(cb||'')||['',''])[1];v=t==='s'?(sst[+raw]==null?'':sst[+raw]):xdec(raw)}
-      while(cells.length<ci)cells.push('');
-      cells[ci]=v==null?'':String(v);
-      return mm});
-    rows.push(cells);return m});
-  if(!rows.length)throw new Error('Trang tính không có dòng dữ liệu nào.');
-  return rows;
+function xlsxSheets(z){
+  const td=new TextDecoder(),sst=[],shared=z.get('xl/sharedStrings.xml');
+  if(shared)String(td.decode(shared)).replace(/<(?:[\w.-]+:)?si\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?si>/g,(m,si)=>{sst.push(xjoin(si,true));return m});
+  const workbook=String(td.decode(z.get('xl/workbook.xml')||new Uint8Array()));
+  const rels=String(td.decode(z.get('xl/_rels/workbook.xml.rels')||new Uint8Array()));
+  const relationships=new Map();
+  rels.replace(/<Relationship\b([^>]*)\/?>/g,(m,attrs)=>{
+    const id=/\bId="([^"]+)"/.exec(attrs),target=/\bTarget="([^"]+)"/.exec(attrs);
+    if(id&&target)relationships.set(id[1],target[1]);
+    return m});
+  const resolveTarget=target=>{
+    const source=target.replace(/\\/g,'/');
+    const parts=(source.startsWith('/')?source.slice(1).split('/'):source.startsWith('xl/')?source.split('/'):['xl',...source.split('/')]);
+    const path=[];
+    for(const part of parts){if(!part||part==='.')continue;if(part==='..')path.pop();else path.push(part)}
+    return path.join('/')};
+  const sheets=[];
+  workbook.replace(/<(?:[\w.-]+:)?sheet\b([^>]*)\/?>/g,(m,attrs)=>{
+    const name=/\bname="([^"]*)"/.exec(attrs),id=/\br:id="([^"]+)"/.exec(attrs);
+    const target=id&&relationships.get(id[1]),path=target&&resolveTarget(target);
+    if(path&&z.has(path))sheets.push({name:name?xdec(name[1]):path.split('/').pop(),path});
+    return m});
+  if(!sheets.length){
+    [...z.keys()].filter(k=>/^xl\/worksheets\/[^/]+\.xml$/.test(k)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
+      .forEach((path)=>sheets.push({name:path.split('/').pop(),path}));
+  }
+  if(!sheets.length)throw new Error('Không thấy trang tính nào trong tệp Excel.');
+  return sheets.map(({name,path})=>{
+    const rows=[];
+    String(td.decode(z.get(path))).replace(/<(?:[\w.-]+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w.-]+:)?row>)/g,(m,at,body)=>{
+      const cells=[];
+      String(body==null?'':body).replace(/<(?:[\w.-]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w.-]+:)?c>)/g,(mm,cat,cb)=>{
+        const ci=colIdx((/\sr="([A-Z]+)\d+"/.exec(cat||'')||['',''])[1]),t=(/\st="([^"]+)"/.exec(cat||'')||['',''])[1];
+        let v='';
+        if(t==='inlineStr')v=xjoin((/<(?:[\w.-]+:)?is\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?is>/.exec(cb||'')||['',''])[1],true);
+        else{const raw=(/<(?:[\w.-]+:)?v\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?v>/.exec(cb||'')||['',''])[1];v=t==='s'?(sst[+raw]==null?'':sst[+raw]):xdec(raw)}
+        while(cells.length<ci)cells.push('');
+        cells[ci]=v==null?'':String(v);
+        return mm});
+      rows.push(cells);return m});
+    return {name,rows}});
 }
 function docxRows(z){
   const d=z.get('word/document.xml');if(!d)throw new Error('Tệp Word không đúng định dạng .docx.');
@@ -142,15 +151,15 @@ function docxRows(z){
   if(!rows.length)throw new Error('Tệp Word cần chứa một bảng theo đúng các cột mẫu.');
   return rows;
 }
-async function readRows(f){
+async function readWorkbookSheets(f){
   const ext=(f.name.split('.').pop()||'').toLowerCase(),buf=await f.arrayBuffer();
   if(ext==='xlsx'||ext==='xls'||ext==='csv'){
     if(typeof XLSX!=='undefined'){
       const wb=ext==='csv'?XLSX.read(new TextDecoder('utf-8').decode(buf),{type:'string'}):XLSX.read(buf,{type:'array'});
-      return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false});
+      return wb.SheetNames.map(name=>({name,rows:XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:false})}));
     }
-    if(ext==='csv')return csvRows(new TextDecoder('utf-8').decode(buf));
-    if(ext==='xlsx')return xlsxRows(await unzipBuf(buf));
+    if(ext==='csv')return [{name:f.name,rows:csvRows(new TextDecoder('utf-8').decode(buf))}];
+    if(ext==='xlsx')return xlsxSheets(await unzipBuf(buf));
     throw new Error('Không đọc được tệp .xls khi trang chạy không có mạng. Hãy lưu lại thành .xlsx hoặc .csv rồi tải lên.');
   }
   if(ext==='docx'){
@@ -158,9 +167,14 @@ async function readRows(f){
       const r=await mammoth.convertToHtml({arrayBuffer:buf}),t=new DOMParser().parseFromString(r.value,'text/html').querySelector('table');
       if(!t)throw new Error('Tệp Word cần chứa một bảng theo đúng các cột mẫu.');
       const cellText=td=>{const parts=[...td.childNodes].map(n=>String(n.textContent||'').trim()).filter(Boolean);return (parts.length?parts.join(' '):String(td.textContent||'')).replace(/\s+/g,' ').trim()};
-      return [...t.rows].map(tr=>[...tr.cells].map(cellText));
+      return [{name:f.name,rows:[...t.rows].map(tr=>[...tr.cells].map(cellText))}];
     }
-    return docxRows(await unzipBuf(buf));
+    return [{name:f.name,rows:docxRows(await unzipBuf(buf))}];
   }
   throw new Error('Chỉ nhận tệp .xlsx, .xls, .csv hoặc .docx.');
+}
+async function readRows(f){
+  const sheets=await readWorkbookSheets(f);
+  if(!sheets.length)throw new Error('Tệp không có trang tính nào để đọc.');
+  return sheets[0].rows;
 }

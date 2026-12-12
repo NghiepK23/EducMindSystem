@@ -1,4 +1,4 @@
-/* EducMind · css/03-lessons-folders.css — Trang Bài học và mục tiêu, thẻ AI, thư mục Chủ đề > Bài học. */
+/* EducMind · css/03-lessons-folders.css — Trang Bài học và mục tiêu, thư mục Chủ đề > Bài học. */
 /* ---------- Bố cục master–detail cho trang Bài học và mục tiêu ---------- */
 .md{display:grid;grid-template-columns:minmax(250px,300px) minmax(0,1fr);gap:16px;align-items:start}
 .mdlist{background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);padding:10px;position:sticky;top:80px;max-height:calc(100vh - 100px);overflow:auto}
@@ -17,7 +17,7 @@
 .btn.mini{min-height:30px;padding:5px 10px;font-size:.75rem}
 @media(max-width:1000px){.md{grid-template-columns:minmax(0,1fr)}.mdlist{position:static;max-height:none}}
 
-/* ---------- Trạng thái đang xử lý và thẻ AI nhúng ---------- */
+/* ---------- Trạng thái đang xử lý ---------- */
 .spin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--track);border-top-color:var(--prog-bar);animation:spin .8s linear infinite;vertical-align:-2px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
@@ -48,8 +48,13 @@
 .scope-group>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 2px}
 .scope-lesson{margin:10px 0 0 10px;padding:9px 12px;background:var(--fill);border-radius:14px}
 .scope-lesson>summary{display:flex;align-items:center;gap:8px;padding:3px 0}
+.student-lesson-summary .student-lesson-copy{flex:1;min-width:0}
+.student-lesson-summary .student-lesson-copy b{display:block}
+.student-lesson-summary .student-lesson-copy small{display:block;margin-top:2px;color:var(--muted);font-size:.75rem;font-weight:400}
 .work-card{margin:8px 0 0;background:var(--surface);border-radius:14px;box-shadow:0 0 0 .5px var(--line);padding:11px 13px}
-.work-card>summary{display:block}
+.work-card>summary{display:flex;align-items:center;gap:10px}
+.work-card>summary::after{content:"";flex:none;width:7px;height:7px;margin-left:auto;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .2s var(--ease)}
+.work-card[open]>summary::after{transform:rotate(225deg)}
 .work-card[open]>summary{padding-bottom:10px;box-shadow:0 .5px 0 var(--line);margin-bottom:10px}
 .work-card .work-detail{min-width:0}
 .work-card .work-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -65,6 +70,9 @@
 .folder-crumb{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 12px;color:var(--muted);font-size:.8125rem}
 .folder-crumb button{border:0;background:transparent;color:var(--brand-ink);font:600 .8125rem var(--font-body);padding:4px 6px;border-radius:8px}
 .folder-crumb button:hover{background:var(--brand-soft)}
+.student-lesson-crumb{flex-wrap:nowrap;gap:4px;overflow-x:auto;scrollbar-width:thin;font-size:.75rem}
+.student-lesson-crumb>*{flex:none;white-space:nowrap}
+.student-lesson-crumb button{padding:4px 3px;font-size:inherit}
 .folder-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .folder-tile{display:flex;gap:14px;align-items:flex-start;width:100%;padding:18px;border:0;border-radius:18px;background:var(--surface);color:var(--ink);text-align:left;box-shadow:var(--shadow);transition:transform .2s var(--ease),box-shadow .2s var(--ease),background .2s var(--ease)}
 .folder-tile:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg);background:var(--surface)}

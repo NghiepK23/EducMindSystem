@@ -6,7 +6,7 @@
        số trang, giấy dọc + phụ lục giấy ngang. Mở được bằng Word, Google Docs, LibreOffice, Word Online, điện thoại.
      - Đọc tệp Excel (SheetJS, biến toàn cục XLSX) trả về ma trận dòng để các trang tự nhập.
    Ô dữ liệu (cell) có thể là giá trị thường hoặc đối tượng:
-     { v: giá trị, fmt: 'int'|'score'|'score2'|'pct', tone: 'good'|'warn'|'bad', bold: true, align: 'left'|'center'|'right' }
+     { v: giá trị, fmt: 'int'|'score'|'score2'|'pct', tone: 'good'|'warn'|'bad', bold: true, align: 'left'|'center'|'right', formula: công thức Excel }
    Dòng bảng có thể là mảng ô, hoặc { section: 'Tiêu đề nhóm' } để chèn dòng chia nhóm.
    Các trang cũ truyền giá trị thường vẫn chạy như trước (tên tệp .doc được đổi thành .docx). */
 
@@ -37,7 +37,7 @@ function dbtfCell(c) {
   else if (num && f) text = f.text(v);
   else if (num) text = Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100).replace('.', ',');
   else text = String(v);
-  return { v, num, z: num && f ? f.z : undefined, text, tone: o.tone, bold: !!o.bold, align: o.align };
+  return { v, num, z: num && f ? f.z : undefined, text, tone: o.tone, bold: !!o.bold, align: o.align, formula: o.formula };
 }
 
 /* ================= ZIP không nén (đủ cho OOXML) ================= */
@@ -301,7 +301,7 @@ const DBXLSX = (() => {
     const heads = s.headers, nHead = heads.length, ncol = Math.max(nHead, 2), labelSpan = nHead >= 4 ? 2 : 1;
     const rows = [], merges = [];
     const R = (ht) => { rows.push({ ht: ht || null, cells: {} }); return rows.length - 1; };
-    const put = (r, c, v, st) => { rows[r].cells[c] = { v, st: st || {} }; };
+    const put = (r, c, v, st, formula) => { rows[r].cells[c] = { v, st: st || {}, formula }; };
     const span = (r, c0, c1, v, st) => { for (let c = c0; c <= c1; c++) put(r, c, c === c0 ? v : '', st); if (c1 > c0) merges.push([r, c0, c1]); };
     const body = s.rows.map((rw) => (dbtfIsSection(rw) ? rw : rw.map(dbtfCell)));
     const widths = [];
@@ -340,7 +340,14 @@ const DBXLSX = (() => {
         span(r, labelSpan, ncol - 1, value == null ? '' : String(value), { border: 'all', h: 'left', v: 'center', wrap: true });
       });
     }
+    const addPreamble = () => (s.preamble || []).forEach((item) => {
+      const entry = typeof item === 'string' ? { text: item } : item;
+      const r = R(entry.height || 18);
+      span(r, 0, ncol - 1, entry.text, { color: DBTF_COLOR.muted, h: 'left', v: 'center', wrap: true, ...entry.style });
+    });
+    if (s.preambleBeforeSpacer) addPreamble();
     R(10);
+    if (!s.preambleBeforeSpacer) addPreamble();
 
     /* bảng chính */
     const headIdx = R(34);
@@ -356,7 +363,7 @@ const DBXLSX = (() => {
           b: sum || o2.bold, color: tone ? tone[1] : undefined, border: 'all', v: 'center', wrap: !o2.num, z: o2.z,
           h: o2.align || (s.align && s.align[c]) || (o2.num ? 'center' : 'left'),
           fill: sum ? DBTF_COLOR.band : (tone ? tone[0] : (zb ? DBTF_COLOR.zebra : undefined)),
-        });
+        }, o2.formula);
       });
       return r;
     };
@@ -364,7 +371,8 @@ const DBXLSX = (() => {
       if (dbtfIsSection(rw)) { hasSection = true; zebra = 0; span(R(20), 0, ncol - 1, rw.section, { b: true, color: DBTF_COLOR.navy, fill: DBTF_COLOR.section, border: 'all', h: 'left', v: 'center' }); }
       else { bodyRow(rw, false, zebra++ % 2 === 1); lastBody = rows.length - 1; }
     });
-    (s.summaryRows || []).forEach((rw) => bodyRow(rw.map(dbtfCell), true, false));
+    const summaryRows = (s.summaryRows || []).map((rw) => bodyRow(rw.map(dbtfCell), true, false));
+    if (summaryRows.length) (s.summaryMerges || []).forEach(([start, end]) => merges.push([summaryRows[summaryRows.length - 1], start, end]));
     if (s.notes && s.notes.length) {
       R(8);
       s.notes.forEach((n) => span(R(15 * lines(n, totalW) + 3), 0, ncol - 1, n, { i: true, sz: 9, color: DBTF_COLOR.muted, h: 'left', v: 'top', wrap: true }));
@@ -394,6 +402,10 @@ const DBXLSX = (() => {
         const cols = Object.keys(rw.cells).map(Number).sort((a, b) => a - b);
         const cx = cols.map((c) => {
           const cell = rw.cells[c], ref = colName(c) + (ri + 1), sid = st.get(cell.st), v = cell.v;
+          if (cell.formula) {
+            if (typeof v === 'number' && isFinite(v)) return `<c r="${ref}" s="${sid}"><f>${X(cell.formula)}</f><v>${v}</v></c>`;
+            return `<c r="${ref}" s="${sid}" t="str"><f>${X(cell.formula)}</f><v>${X(String(v == null ? '' : v))}</v></c>`;
+          }
           if (typeof v === 'number' && isFinite(v)) return `<c r="${ref}" s="${sid}"><v>${v}</v></c>`;
           if (v === '' || v == null) return `<c r="${ref}" s="${sid}"/>`;
           return `<c r="${ref}" s="${sid}" t="s"><v>${si(String(v))}</v></c>`;
@@ -442,7 +454,7 @@ const DBTF = {
   },
 
   /* Xuất Excel (.xlsx).
-     sheets = [{ name, headers, rows, title?, subtitle?, align?: [..], widths?: [..], summaryRows?: [[..]], notes?: [..],
+     sheets = [{ name, headers, rows, title?, subtitle?, preamble?: [..], align?: [..], widths?: [..], summaryRows?: [[..]], summaryMerges?: [[cột đầu, cột cuối]], notes?: [..],
                  filter?: false, signBlock?: true, freezeCols?: số cột cố định }].
      options = { title, subtitle, metadata: [[nhãn, giá trị]], official, parentOrg, orgName, docNo, placeDate, author, signatures, footerText }. */
   buildXlsx(sheets, options = {}) { return DBXLSX.build(sheets, options); },

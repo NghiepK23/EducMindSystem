@@ -14,14 +14,16 @@
 <link rel="stylesheet" href="css/04-sidebar.css">
 <link rel="stylesheet" href="css/05-grading-objectives.css">
 <link rel="stylesheet" href="css/06-floating-nav.css">
-<link rel="stylesheet" href="css/07-games.css">
+<!-- <link rel="stylesheet" href="css/07-games.css"> -->
 <link rel="stylesheet" href="css/09-responsive-nav.css">
 <link rel="stylesheet" href="css/10-student-dashboard.css">
 <link rel="stylesheet" href="css/11-calendar.css">
-<link rel="stylesheet" href="css/12-db.css">
+<link rel="stylesheet" href="css/12-db.css?v=notif-tabs-3">
 <link rel="stylesheet" href="css/13-teacher-dashboard.css">
 <link rel="stylesheet" href="css/14-educmind-system.css">
-<link rel="stylesheet" href="css/15-visual-refresh.css">
+<link rel="stylesheet" href="css/15-visual-refresh.css?v=role-badge-online-2">
+<link rel="stylesheet" href="css/16-first-login-setup.css">
+<link rel="stylesheet" href="css/17-admin.css?v=account-presence-1">
 </head>
 <body>
 <a class="skip" href="#pageTitle">Bỏ qua điều hướng</a>
@@ -31,93 +33,38 @@
 <script src="js/vendor/supabase-js.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
-<!-- Mã ứng dụng: nạp ĐÚNG THỨ TỰ số ở đầu tên tệp. Tệp sau dùng (và đôi khi bọc lại) hàm của tệp trước;
-     xem README.md, mục “Cấu trúc mã nguồn”. -->
+<!-- Mã ứng dụng: xác thực, giao diện dùng chung và dữ liệu Supabase. -->
 <script src="js/00-grade-config.js"></script>
 <script src="js/02-state.js"></script>
-<script src="js/00-environment.local.js"></script>
-<script src="js/03-supabase.js"></script>
+<script src="js/03-supabase.js?v=account-presence-2"></script>
 <script src="js/04-icons.js"></script>
 <script src="js/05-helpers.js"></script>
 <script src="js/06-shell.js"></script>
-<script src="js/07-pages-basic.js"></script>
 <script src="js/08-theme.js"></script>
 <script src="js/09-render.js"></script>
-<script src="js/10-mastery-engine.js"></script>
 <script src="js/11-dialogs.js"></script>
-<script src="js/12-content-edit.js"></script>
-<script src="js/13-student-base.js"></script>
-<script src="js/14-student-game-lobby.js"></script>
-<script src="js/15-student-assignments.js"></script>
-<script src="js/16-student-quiz.js"></script>
-<script src="js/17-student-progress.js"></script>
-<script src="js/18-student-dashboard.js"></script>
-<script src="js/19-calendar.js"></script>
-<script src="js/20-question-bank-core.js"></script>
-<script src="js/21-quiz-attempts.js"></script>
-<script src="js/22-question-bank-page.js"></script>
-<script src="js/23-quiz-manage.js"></script>
-<script src="js/24-tracking-grading.js"></script>
-<script src="js/26-grading-page.js"></script>
-<script src="js/27-content-manage.js"></script>
-<script src="js/28-lessons-page.js"></script>
-<script src="js/29-student-lessons.js"></script>
 <script src="js/30-auth-session.js"></script>
 <script src="js/31-supabase-screens.js"></script>
 <script src="js/32-auth-flows.js"></script>
-<script src="js/33-login-screen.js"></script>
-<script src="js/34-account.js"></script>
-<script src="js/35-notifications.js"></script>
-<script src="js/36-recalc-isolation.js"></script>
+<script src="js/33-login-screen.js?v=login-back-button-1"></script>
 <script src="js/37-avatar-ownership.js"></script>
-<script src="js/38-recommendations.js"></script>
-<script src="js/39-analysis-engine.js"></script>
-<script src="js/40-analysis-actions.js"></script>
-<script src="js/41-analysis-view.js"></script>
-<script src="js/42-recommendations-required.js"></script>
-<script src="js/43-student-routes.js"></script>
-<script src="js/44-exam-timer-lock.js"></script>
-<script src="js/45-import-dialog.js"></script>
 <script src="js/46-file-readers.js"></script>
-<script src="js/47-import-questions.js"></script>
-<script src="js/48-import-templates.js"></script>
-<script src="js/49-practice-rules.js"></script>
-<script src="js/50-assignment-work.js"></script>
-<script src="js/51-assignment-games.js"></script>
-<script src="js/52-assignment-builder.js"></script>
-<script src="js/53-assignment-builder-view.js"></script>
-<script src="js/54-permissions.js"></script>
-<script src="js/55-practice-tracking.js"></script>
-<script src="js/56-assignments-page.js"></script>
-<script src="js/58-ai-grading.js"></script>
-<script src="js/59-objectives-parse.js"></script>
-<script src="js/60-objectives-ai.js"></script>
-<script src="js/61-objectives-import.js"></script>
-<script src="js/63-folder-objectives.js"></script>
-<script src="js/64-folder-resources.js"></script>
-<script src="js/65-folder-modules.js"></script>
-<script src="js/66-grading-picker.js"></script>
-<script src="js/67-teacher-dashboard.js"></script>
-<script src="js/69-folder-workspace.js"></script>
-<script src="js/70-icon-buttons.js"></script>
-<script src="js/71-classes-page.js"></script>
-<script src="js/73-progress-report.js"></script>
-<script src="js/74-data-exchange.js"></script>
-<!-- Màn hình dữ liệu thật (đăng nhập bằng Supabase). Phải nạp sau các tệp ở trên và trước js/76-main.js. -->
+<!-- Màn hình dữ liệu Supabase phải được nạp trước điểm khởi chạy. -->
 <script src="js/db/01-core.js"></script>
-<script src="js/db/02-shell.js"></script>
+<script src="js/db/02-shell.js?v=notif-tabs-4"></script>
 <script src="js/db/03-classes.js"></script>
 <script src="js/db/04-content.js"></script>
 <script src="js/db/05-assignments.js"></script>
 <script src="js/db/06-questions.js"></script>
-<script src="js/db/07-assessments.js"></script>
-<script src="js/db/08-exam.js"></script>
 <script src="js/db/09-progress.js"></script>
 <script src="js/db/10-home.js"></script>
 <script src="js/db/11-transfer.js"></script>
 <script src="js/db/12-schedule.js"></script>
 <script src="js/db/13-report.js"></script>
-<script src="js/db/16-live.js"></script>
+<script src="js/db/14-class-sharing.js"></script>
+<script src="js/db/15-admin.js?v=account-presence-1"></script>
+<script src="js/db/16-live.js?v=account-presence-1"></script>
+<script src="js/db/17-user-support.js?v=user-feedback-info-1"></script>
 <script src="js/76-main.js"></script>
 </body>
 </html>

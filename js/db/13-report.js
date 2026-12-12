@@ -2,23 +2,17 @@
    Trang “Báo cáo tiến bộ”:
      - Giáo viên: xem tổng hợp cả lớp hoặc chi tiết từng học sinh, xuất Excel / Word.
      - Học sinh: xem báo cáo của chính mình, xuất Excel / Word.
-   Số liệu lấy từ bảng điểm, mức nắm vững, lỗ hổng và bằng chứng học tập (learning_evidence).
-   Bản Word/Excel xuất ra theo dạng báo cáo hành chính: đầu trang đơn vị, tóm tắt, phân bố kết quả,
-   học sinh cần quan tâm, mục tiêu cần củng cố, nhận xét – đề xuất, khu vực ký xác nhận. */
+   Số liệu lấy từ số câu được đánh giá, mức nắm vững, lỗ hổng và bằng chứng học tập.
+   Bản Word/Excel xuất ra tiến độ hỗ trợ học tập, không phải bảng điểm học vụ.
+   học sinh cần hỗ trợ, mục tiêu cần củng cố, nhận xét – đề xuất, khu vực ký xác nhận. */
 
 let DB_REPORT_STU = '';   // '' = tổng hợp cả lớp, ngược lại là id học sinh (chỉ giáo viên)
+let DB_REPORT_TAB = 'assignments';
 
-/* Các ngưỡng dùng trong báo cáo — chỉnh tại đây cho khớp quy định của trường.
-   Điểm quy đổi về thang 10 (phần trăm điểm tối đa chia 10). */
+/* Các ngưỡng dùng để nhận diện tiến độ cần hỗ trợ, không dùng để xếp loại học lực. */
 const DB_REPORT_CFG = {
   masteryOk: 0.8,                       // mức nắm vững được xem là đạt
-  bands: [                              // xếp loại kết quả chung theo phần trăm điểm tối đa (từ cao xuống thấp)
-    { min: 80, label: 'Tốt', range: 'từ 8,0 trở lên', tone: 'good' },
-    { min: 65, label: 'Khá', range: 'từ 6,5 đến dưới 8,0', tone: 'good' },
-    { min: 50, label: 'Đạt', range: 'từ 5,0 đến dưới 6,5', tone: null },
-    { min: 0, label: 'Chưa đạt', range: 'dưới 5,0', tone: 'bad' },
-  ],
-  watch: { overallBelow: 50, gapsAtLeast: 3, submitBelow: 0.7 },   // tiêu chí "cần quan tâm"
+  watch: { correctBelow: 50, gapsAtLeast: 3, submitBelow: 0.7 },
   topWeak: 5,                           // số mục tiêu cần củng cố nêu trong báo cáo
 };
 
@@ -50,50 +44,24 @@ DB_ACT.reportOrg = (el) => { const o = dbRepOrgLoad(); o[el.dataset.field] = Str
 function dbRepOrgForm() {
   if (!dbIsTeacher()) return '';
   const o = dbRepOrgLoad();
-  return `<details class="db-org" style="margin:.5rem 0 1rem"><summary>Thông tin đơn vị in trên báo cáo</summary>
-    <p class="muted db-hint">Nhập một lần; trình duyệt này sẽ ghi nhớ và tự điền vào đầu báo cáo Word / Excel.</p>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.6rem">${DB_REPORT_ORG_FIELDS.map((f) => `<label style="display:grid;gap:.2rem"><span>${h(f.label)}</span><input type="text" data-change="reportOrg" data-field="${f.key}" value="${h(o[f.key] || '')}" placeholder="${h(f.ph)}"></label>`).join('')}</div></details>`;
+  return `<div class="db-rep-org-wrap"><details class="db-org" style="margin:.5rem 0 1rem"><summary>Thông tin đơn vị in trên báo cáo</summary>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.6rem">${DB_REPORT_ORG_FIELDS.map((f) => `<label style="display:grid;gap:.2rem"><span>${h(f.label)}</span><input type="text" data-change="reportOrg" data-field="${f.key}" value="${h(o[f.key] || '')}" placeholder="${h(f.ph)}"></label>`).join('')}</div></details></div>`;
 }
 
 DB_PAGES.report = {
   title: 'Báo cáo tiến bộ',
-  sub: () => 'Tổng hợp điểm số, mức nắm vững, lỗ hổng và mức tham gia — xuất Excel hoặc Word.',
+  sub: () => 'Tổng hợp số câu đúng, mức nắm vững, lỗ hổng và mức tham gia — xuất Excel hoặc Word.',
   async load() {
     if (!DB.classId) return {};
     const content = await dbLoadContent();
-    const [activeAssignments, deletedAssignments, activeAssessments, deletedAssessments] = DB.course
-      ? await Promise.all([
-          dbCall(EducMindDB.listAssignments(DB.course.id)),
-          dbCall(EducMindDB.listDeletedAssignmentRows(DB.course.id)),
-          dbCall(EducMindDB.listAssessments(DB.course.id)),
-          dbCall(EducMindDB.listDeletedAssessments(DB.course.id)),
-        ])
-      : [[], [], [], []];
-    const assignments = [...activeAssignments, ...deletedAssignments];
-    const assessments = [...activeAssessments, ...deletedAssessments];
+    const assignments = DB.course ? await dbCall(EducMindDB.listAssignments(DB.course.id)) : [];
     const objIds = content.objectives.map((o) => o.id);
-    const [submissions, attempts, mastery, gaps, evidence, roster] = await Promise.all([
-      dbCallIn(EducMindDB.listSubmissions, assignments.map((a) => a.id)), dbCallIn(EducMindDB.listAttempts, assessments.map((e) => e.id)),
+    const [submissions, mastery, gaps, evidence, roster] = await Promise.all([
+      dbCallIn(EducMindDB.listSubmissions, assignments.map((a) => a.id)),
       dbCallIn(EducMindDB.listMastery, objIds), dbCallIn(EducMindDB.listGaps, objIds), dbCallIn(EducMindDB.listEvidence, objIds),
       dbIsTeacher() ? dbLoadRoster() : { members: [], profiles: {} },
     ]);
-    /* Điểm tối đa mỗi bài kiểm tra = tổng điểm các câu trong đề (bảng assessments không lưu max_score).
-       Giáo viên đọc từ assessment_questions; học sinh tính từ lượt làm của chính mình (reviewAttempt). */
-    const maxBy = {};
-    if (dbIsTeacher()) {
-      const aq = await dbCallIn(EducMindDB.listAssessmentQuestions, assessments.map((e) => e.id));
-      for (const x of aq) maxBy[x.assessment_id] = (maxBy[x.assessment_id] || 0) + Number(x.weight);
-    } else {
-      for (const e of assessments) {
-        const t = attempts.find((x) => x.assessment_id === e.id && x.status !== 'IN_PROGRESS');
-        if (!t) continue;
-        try {
-          const rev = await dbCall(EducMindDB.reviewAttempt(t.id));
-          if (rev && rev.length) maxBy[e.id] = rev.reduce((s, r) => s + Number(r.weight), 0);
-        } catch (_) { /* lượt chưa xem được thì để trống */ }
-      }
-    }
-    return { ...content, assignments, assessments, submissions, attempts, mastery, gaps, evidence, maxBy, ...roster };
+    return { ...content, assignments, submissions, mastery, gaps, evidence, ...roster };
   },
   view(d) {
     if (!DB.classId) return `<section class="panel">${dbEmpty('Hãy chọn một lớp để xem báo cáo.')}</section>`;
@@ -102,7 +70,7 @@ DB_PAGES.report = {
     const stuId = dbIsTeacher() ? DB_REPORT_STU : me;
     const rep = dbReportData(d, stuId || null);
     return `<section class="panel" aria-labelledby="db-h-rep">
-      <div class="row between db-report-header"><div><p class="lead">Môn học: ${h(DB.course && DB.course.title || 'Chưa thiết lập')} · ${stuId ? h((students.find((s) => s.id === stuId) || {}).name || '') : 'Tổng hợp cả lớp'} ${dbIsTeacher() ? students.length + ' học sinh' : ''}</p></div>
+      <div class="row between db-report-header"><div><p class="lead">${stuId ? h((students.find((s) => s.id === stuId) || {}).name || '') : 'Tổng hợp cả lớp'} ${dbIsTeacher() ? students.length + ' học sinh' : ''}</p></div>
         <div class="row">${dbBtn('Xuất Excel', 'reportExcel', {}, 'light')}${dbBtn('Xuất Word', 'reportWord', {}, 'light')}</div></div>
       ${dbRepOrgForm()}
       ${dbIsTeacher() && students.length ? `<div class="row db-filter"><label for="db-rep-stu">Xem theo</label><select id="db-rep-stu" data-change="reportStu"><option value="">Tổng hợp cả lớp</option>${students.map((s) => `<option value="${h(s.id)}" ${s.id === stuId ? 'selected' : ''}>${h(s.name)}</option>`).join('')}</select></div>` : ''}
@@ -111,15 +79,19 @@ DB_PAGES.report = {
   },
 };
 DB_ACT.reportStu = (el) => { DB_REPORT_STU = el.value; render(); };
+DB_ACT.selectReportTab = (el) => {
+  DB_REPORT_TAB = el.dataset.tab;
+  render();
+};
 
 /* ---- tính số liệu báo cáo ---- */
 function dbReportData(d, stuId) {
   const pick = (rows) => (stuId ? rows.filter((x) => x.student_id === stuId) : rows);
-  const subs = pick(d.submissions), atts = pick(d.attempts), mast = pick(d.mastery), gaps = pick(d.gaps), evs = pick(d.evidence);
+  const subs = pick(d.submissions), mast = pick(d.mastery), gaps = pick(d.gaps), evs = pick(d.evidence);
   const now30 = dbNow() - 30 * 86400000;
   return {
-    stuId, assignments: d.assignments, assessments: d.assessments, topics: d.topics, lessons: d.lessons, objectives: d.objectives,
-    subs, atts, mast, gaps, evs, evs30: evs.filter((e) => new Date(e.observed_at).getTime() >= now30), profiles: d.profiles, members: d.members, maxBy: d.maxBy || {},
+    stuId, assignments: d.assignments, topics: d.topics, lessons: d.lessons, objectives: d.objectives,
+    subs, mast, gaps, evs, evs30: evs.filter((e) => new Date(e.observed_at).getTime() >= now30), profiles: d.profiles, members: d.members,
   };
 }
 /* Tên học sinh; học sinh tự xem báo cáo thì lấy từ tài khoản (bảng hồ sơ lớp không tải cho học sinh). */
@@ -129,38 +101,34 @@ function dbRepName(d, id) {
   if (DB.me && DB.me.id === id) return DB.me.full_name || DB.me.email || 'Bản thân';
   return '—';
 }
-/* Xếp loại theo phần trăm điểm tối đa (0–100). */
-function dbRepBand(pct) { return DB_REPORT_CFG.bands.find((b) => pct >= b.min) || DB_REPORT_CFG.bands[DB_REPORT_CFG.bands.length - 1]; }
 /* Các số tiêu chí của một học sinh (hoặc cả lớp khi id rỗng) — dùng cho bảng tổng hợp và tệp xuất. */
 function dbRepNums(d, id) {
   const r = dbReportData(d, id || null), W = DB_REPORT_CFG.watch;
-  const asgPct = r.assignments.map((a) => { const sub = r.subs.find((x) => x.assignment_id === a.id); return sub && sub.score != null ? (Number(sub.score) / Number(a.max_score || 10)) * 100 : null; }).filter((x) => x != null);
-  const exPct = r.assessments.map((e) => { const max = r.maxBy[e.id], best = Math.max(-1, ...r.atts.filter((t) => t.assessment_id === e.id && t.total_score != null).map((t) => Number(t.total_score))); return best >= 0 && max ? (best / max) * 100 : null; }).filter((x) => x != null);
+  const evaluated = r.subs.reduce((sum, sub) => sum + Number(sub.evaluated_count || 0), 0);
+  const correct = r.subs.reduce((sum, sub) => sum + Number(sub.correct_count || 0), 0);
+  const evaluatedAssignments = r.subs.filter((sub) => Number(sub.evaluated_count || 0) > 0).length;
   const n = {
-    r, submitted: r.subs.length, totalAsg: r.assignments.length,
-    asgAvg: asgPct.length ? dbMean(asgPct) : null, exAvg: exPct.length ? dbMean(exPct) : null,
+    r, submitted: r.subs.length, totalAsg: r.assignments.length, correct, evaluated,
+    evaluatedAssignments,
+    asgAvg: evaluated ? correct / evaluated * 100 : null,
     masteryAvg: r.mast.length ? dbMean(r.mast.map((m) => Number(m.mastery_score))) : null,
     mastered: r.mast.filter((m) => Number(m.mastery_score) >= DB_REPORT_CFG.masteryOk).length, objTotal: r.objectives.length,
     openGaps: r.gaps.filter((g) => g.status === 'OPEN').length, evs30: r.evs30.length,
   };
-  /* Kết quả chung = trung bình cộng của điểm bài tập TB và điểm kiểm tra TB (những phần đã có dữ liệu). */
-  const parts = [n.asgAvg, n.exAvg].filter((x) => x != null);
-  n.overall = parts.length ? dbMean(parts) : null;
-  n.band = n.overall == null ? null : dbRepBand(n.overall);
+  n.overall = n.asgAvg;
+  n.band = null;
   n.submitRate = n.totalAsg ? n.submitted / n.totalAsg : null;
   n.reasons = [];
-  if (n.overall != null && n.overall < W.overallBelow) n.reasons.push('Điểm chung ' + dbRepS(n.overall) + '/10, ' + dbRepBand(n.overall).label.toLowerCase());
+  if (n.overall != null && n.overall < W.correctBelow) n.reasons.push('Tỉ lệ câu đúng thấp (' + dbRepS(n.overall) + ')');
   if (n.openGaps >= W.gapsAtLeast) n.reasons.push(n.openGaps + ' lỗ hổng kiến thức đang mở');
   if (n.submitRate != null && n.submitRate < W.submitBelow) n.reasons.push('Mới nộp ' + n.submitted + '/' + n.totalAsg + ' bài tập');
   return n;
 }
-/* Định dạng số cho báo cáo: điểm thang 10 một chữ số thập phân, dấu phẩy kiểu Việt Nam. */
-const dbRepS = (pct) => (pct == null ? '' : (Math.round(pct) / 10).toFixed(1).replace('.', ','));
+const dbRepS = (pct) => (pct == null ? '' : Math.round(pct) + '%');
 const dbRepPctTxt = (v01) => (v01 == null ? '' : Math.round(v01 * 100) + '%');
-const dbRepSc = (pct) => (pct == null ? '' : { v: Math.round(pct) / 10, fmt: 'score', tone: pct < DB_REPORT_CFG.watch.overallBelow ? 'bad' : undefined });
+const dbRepRateCell = (pct) => (pct == null ? '' : { v: pct / 100, fmt: 'pct', tone: pct < DB_REPORT_CFG.watch.correctBelow ? 'warn' : undefined });
 const dbRepPc = (v01) => (v01 == null ? '' : { v: v01, fmt: 'pct' });
 const dbRepPct = (v) => (v == null ? '—' : dbPct(v / 100));
-const dbRepBandCell = (b) => (b ? { v: b.label, tone: b.tone || undefined, align: 'center' } : '');
 
 /* Tổng hợp cả lớp: mỗi học sinh một dòng. */
 function dbReportSummary(d, students) {
@@ -168,40 +136,53 @@ function dbReportSummary(d, students) {
     const n = dbRepNums(d, s.id);
     return `<tr><th scope="row">${h(s.name)}</th>
       <td>${n.submitted}/${n.totalAsg}</td>
+      <td>${n.correct}/${n.evaluated}</td>
       <td>${dbRepPct(n.asgAvg)}</td>
-      <td>${dbRepPct(n.exAvg)}</td>
       <td>${n.r.mast.length ? dbPct(n.masteryAvg) : '—'}</td>
       <td>${n.mastered}/${n.objTotal}</td>
       <td>${n.openGaps}</td>
       <td>${n.evs30}</td>
       <td class="db-cell-actions">${dbBtn('Chi tiết', 'reportPick', { id: s.id }, 'light mini')}</td></tr>`;
   });
-  return `<div class="db-scroll">${dbTable(['Học sinh', 'Đã nộp bài tập', 'Điểm bài tập TB', 'Điểm kiểm tra TB', 'Nắm vững TB', 'Mục tiêu đạt ≥ 0,8', 'Lỗ hổng mở', 'Sự kiện 30 ngày', '<span class="sr">Xem</span>'], rows, 'Tổng hợp cả lớp')}</div>
-  <p class="muted db-hint">“Mục tiêu đạt ≥ 0,8” là số mục tiêu có mức nắm vững từ 0,8 trở lên trên tổng số mục tiêu của lớp. Điểm TB là phần trăm điểm tối đa.</p>`;
+  return `<div class="db-report-explainer">${dbInfo('Số câu chưa được đánh giá không nằm trong mẫu số. “Mục tiêu đạt ≥ 0,8” là số mục tiêu có mức nắm vững từ 0,8 trở lên trên tổng số mục tiêu của lớp.', 'Cách đọc số liệu báo cáo')}</div>
+  <div class="db-scroll">${dbTable(['Học sinh', 'Đã nộp bài tập', 'Câu đúng / đã đánh giá', 'Tỉ lệ câu đúng', 'Nắm vững TB', 'Mục tiêu đạt ≥ 0,8', 'Lỗ hổng mở', 'Sự kiện 30 ngày', '<span class="sr">Xem</span>'], rows, 'Tổng hợp cả lớp')}</div>`;
 }
 DB_ACT.reportPick = (el) => { DB_REPORT_STU = el.dataset.id; render(); };
 
 /* Chi tiết một học sinh: các bảng con. */
 function dbReportDetail(r) {
   const byObj = dbById(r.objectives), byLesson = dbById(r.lessons);
-  const asgRows = r.assignments.map((a) => { const sub = r.subs.find((x) => x.assignment_id === a.id); return `<tr><th scope="row">${h(a.title)}</th><td>${dbDate(a.due_at)}</td><td>${sub ? (sub.score == null ? 'Chưa chấm' : sub.score + '/' + a.max_score) : 'Chưa nộp'}</td></tr>`; });
-  const exRows = r.assessments.map((e) => { const att = r.atts.filter((t) => t.assessment_id === e.id); const best = Math.max(-1, ...att.map((t) => t.total_score == null ? -1 : Number(t.total_score))); const max = r.maxBy[e.id]; return `<tr><th scope="row">${h(e.title)}</th><td>${att.length}</td><td>${best >= 0 ? dbNum(best) + (max ? '/' + dbNum(max) : '') : '—'}</td></tr>`; });
+  const evaluated = r.subs.reduce((sum, sub) => sum + Number(sub.evaluated_count || 0), 0);
+  const correct = r.subs.reduce((sum, sub) => sum + Number(sub.correct_count || 0), 0);
+  const asgRows = r.assignments.map((a) => { const sub = r.subs.find((x) => x.assignment_id === a.id); return `<tr><th scope="row">${h(a.title)}</th><td>${dbDate(a.due_at)}</td><td>${sub ? (Number(sub.evaluated_count || 0) ? `${Number(sub.correct_count || 0)}/${Number(sub.evaluated_count || 0)} câu đúng` : 'Chưa có câu được đánh giá') : 'Chưa nộp'}</td></tr>`; });
   const topicRows = r.topics.map((tp) => {
     const objs = r.objectives.filter((o) => (byLesson[o.lesson_id] || {}).topic_id === tp.id);
     const ms = objs.map((o) => (r.mast.find((m) => m.objective_id === o.id) || {}).mastery_score).filter((x) => x != null).map(Number);
     return `<tr><th scope="row">${h(tp.title)}</th><td>${objs.length}</td><td>${ms.length ? dbPct(dbMean(ms)) : 'Chưa có'}</td><td>${objs.filter((o) => Number(((r.mast.find((m) => m.objective_id === o.id) || {}).mastery_score) || 0) >= DB_REPORT_CFG.masteryOk).length}</td></tr>`;
   });
-  const gapRows = r.gaps.filter((g) => g.status === 'OPEN').map((g) => `<tr><th scope="row">${h((byObj[g.objective_id] || {}).code || '')}</th><td>${h((byObj[g.objective_id] || {}).description || '')}</td><td>${g.reason ? h(g.reason) : 'Mức nắm vững dưới 0,8'}</td></tr>`);
+  const gapRows = r.gaps.filter((g) => g.status === 'OPEN').map((g) => `<tr><th scope="row">${h(dbFormatObjectiveCode((byObj[g.objective_id] || {}).code || ''))}</th><td>${h((byObj[g.objective_id] || {}).description || '')}</td><td>${g.reason ? h(g.reason) : 'Mức nắm vững dưới 0,8'}</td></tr>`);
+  const savedTab = dbUiTab('selectReportTab', DB_REPORT_TAB);
+  const activeTab = ['assignments', 'topics', 'gaps'].includes(savedTab) ? savedTab : 'assignments';
   return `<div class="grid db-metrics">
-      ${metric('grade', 'Điểm bài tập TB', dbPct(dbMean(r.assignments.map((a) => { const sub = r.subs.find((x) => x.assignment_id === a.id); return sub && sub.score != null ? Number(sub.score) / Number(a.max_score || 10) : null; }).filter((x) => x != null)) || 0), r.subs.length + ' bài đã nộp')}
+      ${metric('grade', 'Tỉ lệ câu đúng', evaluated ? dbPct(correct / evaluated) : '—', correct + '/' + evaluated + ' câu đã đánh giá')}
       ${metric('mastery', 'Mức nắm vững TB', dbPct(dbMean(r.mast.map((m) => Number(m.mastery_score)))), r.mast.length + ' mục tiêu có số liệu')}
       ${metric('gaps', 'Lỗ hổng đang mở', r.gaps.filter((g) => g.status === 'OPEN').length, 'cần ôn tập')}
       ${metric('clock', 'Sự kiện học tập', r.evs30.length, 'trong 30 ngày qua')}
     </div>
-    <div class="cols"><section class="panel"><h3>Điểm bài tập</h3>${asgRows.length ? dbTable(['Bài tập', 'Hạn nộp', 'Điểm'], asgRows, 'Điểm bài tập') : dbEmpty('Chưa có bài tập.')}</section>
-    <section class="panel"><h3>Điểm bài kiểm tra</h3>${exRows.length ? dbTable(['Bài kiểm tra', 'Số lượt làm', 'Điểm cao nhất'], exRows, 'Điểm kiểm tra') : dbEmpty('Chưa có bài kiểm tra.')}</section></div>
-    <div class="cols"><section class="panel"><h3>Tiến độ theo chủ đề</h3>${topicRows.length ? dbTable(['Chủ đề', 'Số mục tiêu', 'Nắm vững TB', 'Mục tiêu đạt ≥ 0,8'], topicRows, 'Tiến độ theo chủ đề') : dbEmpty('Chưa có chủ đề.')}</section>
-    <section class="panel"><h3>Lỗ hổng đang mở</h3>${gapRows.length ? dbTable(['Mục tiêu', 'Nội dung', 'Nguyên nhân'], gapRows, 'Lỗ hổng') : dbEmpty('Không có lỗ hổng nào đang mở.')}</section></div>`;
+    <div class="folder-tabs split-3 db-settings-tabs db-progress-tabs db-report-tabs" role="tablist" aria-label="Chi tiết báo cáo học sinh">
+      <button id="db-report-tab-assignment" type="button" role="tab" aria-selected="${activeTab === 'assignments'}" aria-controls="db-report-panel-assignment" data-act="selectReportTab" data-tab="assignments">Kết quả bài tập</button>
+      <button id="db-report-tab-topic" type="button" role="tab" aria-selected="${activeTab === 'topics'}" aria-controls="db-report-panel-topic" data-act="selectReportTab" data-tab="topics">Tiến độ theo chủ đề</button>
+      <button id="db-report-tab-gap" type="button" role="tab" aria-selected="${activeTab === 'gaps'}" aria-controls="db-report-panel-gap" data-act="selectReportTab" data-tab="gaps">Lỗ hổng đang mở</button>
+    </div>
+    <section id="db-report-panel-assignment" class="panel db-settings-tab-panel" role="tabpanel" aria-labelledby="db-report-tab-assignment" ${activeTab !== 'assignments' ? 'hidden' : ''}>
+      <h3>Kết quả bài tập</h3>${asgRows.length ? dbTable(['Bài tập', 'Hạn nộp', 'Số câu đúng'], asgRows, 'Kết quả bài tập') : dbEmpty('Chưa có bài tập.')}
+    </section>
+    <section id="db-report-panel-topic" class="panel db-settings-tab-panel" role="tabpanel" aria-labelledby="db-report-tab-topic" ${activeTab !== 'topics' ? 'hidden' : ''}>
+      <h3>Tiến độ theo chủ đề</h3>${topicRows.length ? dbTable(['Chủ đề', 'Số mục tiêu', 'Nắm vững TB', 'Mục tiêu đạt ≥ 0,8'], topicRows, 'Tiến độ theo chủ đề') : dbEmpty('Chưa có chủ đề.')}
+    </section>
+    <section id="db-report-panel-gap" class="panel db-settings-tab-panel" role="tabpanel" aria-labelledby="db-report-tab-gap" ${activeTab !== 'gaps' ? 'hidden' : ''}>
+      <h3>Lỗ hổng đang mở</h3>${gapRows.length ? dbTable(['Mục tiêu', 'Nội dung', 'Nguyên nhân'], gapRows, 'Lỗ hổng') : dbEmpty('Không có lỗ hổng nào đang mở.')}
+    </section>`;
 }
 
 /* ================= MÔ HÌNH SỐ LIỆU CHO TỆP XUẤT ================= */
@@ -212,11 +193,14 @@ function dbRepClassStats(d) {
   const avg = (f) => { const a = per.map(f).filter((x) => x != null); return a.length ? dbMean(a) : null; };
   const withData = per.filter((p) => p.n.overall != null);
   const totalAsg = d.assignments.length, totalSub = per.reduce((s, p) => s + p.n.submitted, 0);
+  const totalCorrect = per.reduce((s, p) => s + p.n.correct, 0);
+  const totalEvaluated = per.reduce((s, p) => s + p.n.evaluated, 0);
   return {
     per, count: per.length, withData: withData.length,
-    asgAvg: avg((p) => p.n.asgAvg), exAvg: avg((p) => p.n.exAvg), overall: avg((p) => p.n.overall), masteryAvg: avg((p) => p.n.masteryAvg),
+    asgAvg: totalEvaluated ? totalCorrect / totalEvaluated * 100 : null, overall: totalEvaluated ? totalCorrect / totalEvaluated * 100 : null, masteryAvg: avg((p) => p.n.masteryAvg),
     totalSub, missing: Math.max(0, totalAsg * per.length - totalSub), submitRate: totalAsg && per.length ? totalSub / (totalAsg * per.length) : null,
-    dist: DB_REPORT_CFG.bands.map((b) => ({ band: b, count: withData.filter((p) => p.n.band === b).length })),
+    totalCorrect, totalEvaluated,
+    dist: [],
     watch: per.filter((p) => p.n.reasons.length),
   };
 }
@@ -234,13 +218,12 @@ const dbRepToneOf = (v01) => (v01 == null ? undefined : v01 >= DB_REPORT_CFG.mas
 /* Nhận xét tự động từ số liệu (câu có căn cứ, giáo viên có thể bổ sung thêm trong tệp Word). */
 function dbRepClassText(d, st, objRows) {
   const obs = [], rec = [];
-  obs.push(`Lớp có ${st.count} học sinh; ${st.withData} học sinh đã có điểm bài tập hoặc bài kiểm tra được ghi nhận.`);
-  if (st.asgAvg != null || st.exAvg != null) obs.push([st.asgAvg != null ? `Điểm bài tập trung bình là ${dbRepS(st.asgAvg)}/10` : 'Chưa có điểm bài tập', st.exAvg != null ? `điểm kiểm tra trung bình là ${dbRepS(st.exAvg)}/10` : 'chưa có điểm kiểm tra'].join('; ') + '.');
-  if (st.withData) obs.push('Phân bố kết quả chung: ' + st.dist.map((x) => `${x.band.label} ${x.count} học sinh`).join(', ') + '.');
+  obs.push(`Lớp có ${st.count} học sinh; ${st.withData} học sinh đã có câu trả lời được đánh giá.`);
+  if (st.asgAvg != null) obs.push(`Tỉ lệ câu trả lời đúng là ${dbRepS(st.asgAvg)} (${st.per.reduce((sum, p) => sum + p.n.correct, 0)}/${st.per.reduce((sum, p) => sum + p.n.evaluated, 0)} câu).`);
   if (st.submitRate != null) obs.push(`Tỉ lệ nộp bài tập toàn lớp đạt ${dbRepPctTxt(st.submitRate)} (${st.totalSub}/${d.assignments.length * st.count} bài).`);
   if (st.masteryAvg != null) obs.push(`Mức nắm vững trung bình của lớp là ${dbRepPctTxt(st.masteryAvg)} trên các mục tiêu đã có dữ liệu.`);
   const weak = objRows.filter((x) => x.avg != null && x.avg < DB_REPORT_CFG.masteryOk).sort((a, b) => a.avg - b.avg).slice(0, DB_REPORT_CFG.topWeak);
-  if (weak.length) rec.push('Tổ chức ôn tập, củng cố các mục tiêu có mức nắm vững thấp: ' + weak.map((x) => `${x.o.code} (${dbRepPctTxt(x.avg)})`).join(', ') + '.');
+  if (weak.length) rec.push('Tổ chức ôn tập, củng cố các mục tiêu có mức nắm vững thấp: ' + weak.map((x) => `${dbFormatObjectiveCode(x.o.code)} (${dbRepPctTxt(x.avg)})`).join(', ') + '.');
   if (st.watch.length) rec.push(`Theo dõi và hỗ trợ riêng ${st.watch.length} học sinh thuộc danh sách cần quan tâm (mục IV).`);
   if (st.missing > 0) rec.push(`Nhắc nhở, tạo điều kiện để học sinh hoàn thành ${st.missing} bài tập còn thiếu.`);
   if (!rec.length) rec.push('Duy trì nhịp độ học tập hiện tại và tiếp tục theo dõi định kỳ.');
@@ -249,10 +232,10 @@ function dbRepClassText(d, st, objRows) {
 function dbRepStudentText(n, name) {
   const obs = [], rec = [], r = n.r;
   obs.push(`Học sinh ${name} đã nộp ${n.submitted}/${n.totalAsg} bài tập.`);
-  if (n.asgAvg != null || n.exAvg != null) obs.push([n.asgAvg != null ? `Điểm bài tập trung bình ${dbRepS(n.asgAvg)}/10` : 'Chưa có điểm bài tập', n.exAvg != null ? `điểm kiểm tra trung bình ${dbRepS(n.exAvg)}/10` : 'chưa có điểm kiểm tra'].join('; ') + (n.band ? `; xếp loại chung: ${n.band.label}.` : '.'));
+  if (n.asgAvg != null) obs.push(`Em trả lời đúng ${n.correct}/${n.evaluated} câu đã được đánh giá (${dbRepS(n.asgAvg)}).`);
   if (n.masteryAvg != null) obs.push(`Mức nắm vững trung bình ${dbRepPctTxt(n.masteryAvg)}; ${n.mastered}/${n.objTotal} mục tiêu đạt từ 0,8 trở lên.`);
   const byObj = dbById(r.objectives), openG = r.gaps.filter((g) => g.status === 'OPEN');
-  if (openG.length) rec.push('Ôn tập các mục tiêu còn lỗ hổng: ' + openG.map((g) => (byObj[g.objective_id] || {}).code || '').filter(Boolean).join(', ') + '.');
+  if (openG.length) rec.push('Ôn tập các mục tiêu còn lỗ hổng: ' + openG.map((g) => dbFormatObjectiveCode((byObj[g.objective_id] || {}).code || '')).filter(Boolean).join(', ') + '.');
   if (n.totalAsg - n.submitted > 0) rec.push(`Hoàn thành ${n.totalAsg - n.submitted} bài tập chưa nộp.`);
   if (!rec.length) rec.push('Tiếp tục duy trì kết quả học tập hiện tại.');
   return { obs, rec };
@@ -260,19 +243,16 @@ function dbRepStudentText(n, name) {
 
 /* Ghi chú cách tính (dùng chung cho Excel và Word). */
 function dbRepNotes() {
-  const C = DB_REPORT_CFG, W = C.watch;
+  const W = DB_REPORT_CFG.watch;
   return [
-    ['Thang điểm', 'Điểm trung bình được quy đổi về thang 10 (phần trăm điểm tối đa chia 10).'],
-    ['Điểm bài tập TB', 'Trung bình phần trăm điểm đạt được trên điểm tối đa của các bài tập đã chấm.'],
-    ['Điểm kiểm tra TB', 'Trung bình phần trăm điểm cao nhất ở mỗi bài kiểm tra đã làm.'],
-    ['Điểm TB chung', 'Trung bình cộng của điểm bài tập TB và điểm kiểm tra TB (phần nào đã có dữ liệu).'],
-    ['Xếp loại', C.bands.map((b) => `${b.label}: ${b.range}`).join('; ') + '. Ngưỡng cấu hình trong DB_REPORT_CFG, cần đối chiếu quy định của nhà trường.'],
+    ['Câu đúng / đã đánh giá', 'Tổng số câu được đánh dấu đúng và tổng số câu đã được đánh giá. Câu chờ đánh giá không được tính vào mẫu số.'],
+    ['Tỉ lệ câu đúng', 'Số câu đúng chia cho số câu đã đánh giá; chỉ dùng để hỗ trợ học tập, không phải điểm học vụ hay xếp loại.'],
     ['Nắm vững TB', 'Trung bình mức nắm vững của các mục tiêu đã có dữ liệu.'],
     ['Mục tiêu đạt ≥ 0,8', 'Số mục tiêu có mức nắm vững từ 0,8 trở lên trên tổng số mục tiêu.'],
     ['Lỗ hổng mở', 'Số lỗ hổng kiến thức đang ở trạng thái mở.'],
     ['Sự kiện 30 ngày', 'Số sự kiện học tập được ghi nhận trong 30 ngày gần nhất.'],
-    ['Học sinh cần quan tâm', `Có ít nhất một dấu hiệu: điểm chung dưới ${dbRepS(W.overallBelow)}/10; từ ${W.gapsAtLeast} lỗ hổng mở trở lên; tỉ lệ nộp bài tập dưới ${Math.round(W.submitBelow * 100)}%.`],
-    ['Ô trống / dấu —', 'Chưa có dữ liệu phù hợp để tính hoặc chưa có kết quả được ghi nhận (chưa nộp / chưa chấm).'],
+    ['Học sinh cần hỗ trợ', `Có ít nhất một dấu hiệu: tỉ lệ câu đúng dưới ${W.correctBelow}%; từ ${W.gapsAtLeast} lỗ hổng mở trở lên; tỉ lệ nộp bài tập dưới ${Math.round(W.submitBelow * 100)}%.`],
+    ['Ô trống / dấu —', 'Chưa có dữ liệu phù hợp để tính hoặc chưa có kết quả được ghi nhận (chưa nộp / chưa đánh giá).'],
   ];
 }
 
@@ -312,68 +292,59 @@ function dbReportSheets(d, stuId, ctx) {
   return stuId ? dbRepSheetsStudent(d, stuId, noteSheet) : dbRepSheetsClass(d, noteSheet);
 }
 function dbRepSheetsClass(d, noteSheet) {
-  const st = dbRepClassStats(d), objRows = dbRepObjectiveRows(d), C = DB_REPORT_CFG;
+  const st = dbRepClassStats(d), objRows = dbRepObjectiveRows(d);
   const sheets = [];
-  /* 1. Tổng quan */
-  const kv = (label, v, note) => [label, v, note];
+  const kv = (label, value, note) => [label, value, note];
   sheets.push({
-    name: 'Tổng quan', title: 'TỔNG QUAN KẾT QUẢ HỌC TẬP', headers: ['Chỉ số', 'Giá trị', 'Diễn giải'], align: ['left', 'center', 'left'], widths: [34, 14, 60], filter: false,
+    name: 'Tổng quan', title: 'TỔNG QUAN TIẾN ĐỘ HỌC TẬP', headers: ['Chỉ số', 'Giá trị', 'Diễn giải'], align: ['left', 'center', 'left'], widths: [34, 14, 60], filter: false,
     rows: [
       { section: 'CHỈ SỐ CHUNG' },
       kv('Số học sinh', { v: st.count, fmt: 'int' }, 'Tổng số học sinh trong lớp'),
-      kv('Số học sinh đã có điểm', { v: st.withData, fmt: 'int' }, 'Có điểm bài tập hoặc bài kiểm tra'),
+      kv('Số học sinh đã có câu được đánh giá', { v: st.withData, fmt: 'int' }, 'Có ít nhất một câu được đánh giá'),
       kv('Số bài tập đã giao', { v: d.assignments.length, fmt: 'int' }, ''),
-      kv('Số bài kiểm tra', { v: d.assessments.length, fmt: 'int' }, ''),
       kv('Số mục tiêu học tập', { v: d.objectives.length, fmt: 'int' }, ''),
       kv('Tỉ lệ nộp bài tập', dbRepPc(st.submitRate), 'Số bài đã nộp / số bài đã giao cho cả lớp'),
-      kv('Điểm bài tập TB (thang 10)', dbRepSc(st.asgAvg), 'Trung bình các học sinh có điểm'),
-      kv('Điểm kiểm tra TB (thang 10)', dbRepSc(st.exAvg), 'Trung bình các học sinh có điểm'),
-      kv('Điểm TB chung (thang 10)', dbRepSc(st.overall), 'Trung bình cộng điểm bài tập và kiểm tra'),
+      kv('Số câu đúng / đã đánh giá', `${st.totalCorrect} / ${st.totalEvaluated}`, 'Câu chưa đánh giá không tính vào mẫu số'),
+      kv('Tỉ lệ câu đúng', dbRepRateCell(st.asgAvg), 'Dùng để hỗ trợ học tập, không phải điểm học vụ'),
       kv('Mức nắm vững TB', dbRepPc(st.masteryAvg), 'Trên các mục tiêu đã có dữ liệu'),
       kv('Học sinh cần quan tâm', { v: st.watch.length, fmt: 'int', tone: st.watch.length ? 'warn' : undefined }, 'Xem trang “Cần hỗ trợ”'),
-      { section: 'PHÂN BỐ KẾT QUẢ CHUNG' },
-      ...st.dist.map((x) => kv(`${x.band.label} (${x.band.range})`, { v: x.count, fmt: 'int', tone: x.band.tone || undefined }, st.withData ? dbRepPctTxt(x.count / st.withData) + ' số học sinh đã có điểm' : '')),
     ],
   });
-  /* 2. Tổng hợp từng học sinh */
-  const sumRow = (lab, f) => ['', lab, '', f(0), f(1), f(2), '', f(3), '', '', '', ''];
   sheets.push({
-    name: 'Tổng hợp', title: 'KẾT QUẢ TỪNG HỌC SINH', signBlock: true,
-    headers: ['STT', 'Học sinh', 'Bài tập đã nộp', 'Điểm bài tập TB (/10)', 'Điểm kiểm tra TB (/10)', 'Điểm TB chung (/10)', 'Xếp loại', 'Nắm vững TB', 'Mục tiêu đạt ≥ 0,8', 'Lỗ hổng mở', 'Sự kiện 30 ngày', 'Ghi chú'],
-    align: ['center', 'left', 'center', 'center', 'center', 'center', 'center', 'center', 'center', 'center', 'center', 'left'],
-    widths: [6, 28, 12, 14, 14, 14, 12, 12, 14, 10, 12, 44],
-    rows: st.per.map((p, i) => [i + 1, p.name, p.n.submitted + '/' + p.n.totalAsg, dbRepSc(p.n.asgAvg), dbRepSc(p.n.exAvg), dbRepSc(p.n.overall), dbRepBandCell(p.n.band),
-      dbRepPc(p.n.masteryAvg), p.n.mastered + '/' + p.n.objTotal, { v: p.n.openGaps, fmt: 'int' }, { v: p.n.evs30, fmt: 'int' }, p.n.reasons.join('; ')]),
-    summaryRows: [sumRow('Trung bình lớp', (k) => [dbRepSc(st.asgAvg), dbRepSc(st.exAvg), dbRepSc(st.overall), dbRepPc(st.masteryAvg)][k])],
+    name: 'Tổng hợp', title: 'TIẾN ĐỘ TỪNG HỌC SINH', signBlock: true,
+    headers: ['STT', 'Học sinh', 'Bài tập đã nộp', 'Câu đúng', 'Câu đã đánh giá', 'Tỉ lệ câu đúng', 'Nắm vững TB', 'Mục tiêu đạt ≥ 0,8', 'Lỗ hổng mở', 'Sự kiện 30 ngày', 'Ghi chú'],
+    align: ['center', 'left', 'center', 'center', 'center', 'center', 'center', 'center', 'center', 'center', 'left'],
+    widths: [6, 28, 12, 12, 14, 14, 12, 14, 10, 12, 44],
+    rows: st.per.map((p, i) => [i + 1, p.name, p.n.submitted + '/' + p.n.totalAsg, p.n.correct, p.n.evaluated,
+      dbRepRateCell(p.n.asgAvg), dbRepPc(p.n.masteryAvg), p.n.mastered + '/' + p.n.objTotal,
+      { v: p.n.openGaps, fmt: 'int' }, { v: p.n.evs30, fmt: 'int' }, p.n.reasons.join('; ')]),
   });
-  /* 3. Bảng điểm */
-  const asgScore = (id, a) => { const sub = dbReportData(d, id).subs.find((s) => s.assignment_id === a.id); return sub && sub.score != null ? Number(sub.score) : ''; };
-  const exScore = (id, e) => { const best = Math.max(-1, ...dbReportData(d, id).atts.filter((t) => t.assessment_id === e.id && t.total_score != null).map((t) => Number(t.total_score))); return best >= 0 ? best : ''; };
-  const gradeRows = st.per.map((p, i) => [i + 1, p.name, ...d.assignments.map((a) => asgScore(p.id, a)), ...d.assessments.map((e) => exScore(p.id, e))]);
-  const cols = d.assignments.length + d.assessments.length;
-  const colVals = Array.from({ length: cols }, (_, c) => gradeRows.map((r) => r[2 + c]).filter((v) => typeof v === 'number'));
-  const agg = (lab, f) => ['', lab, ...colVals.map((v) => (v.length ? { v: f(v), fmt: 'score2' } : ''))];
+  const countRows = st.per.map((p, i) => [i + 1, p.name, ...d.assignments.map((a) => {
+    const sub = p.n.r.subs.find((s) => s.assignment_id === a.id);
+    return sub && Number(sub.evaluated_count || 0) > 0
+      ? `${Number(sub.correct_count || 0)}/${Number(sub.evaluated_count)}`
+      : '';
+  })]);
   sheets.push({
-    name: 'Bảng điểm', title: 'BẢNG ĐIỂM CHI TIẾT',
-    headers: ['STT', 'Học sinh', ...d.assignments.map((a) => a.title + ' (' + dbNum(a.max_score) + 'đ)'), ...d.assessments.map((e) => e.title + (d.maxBy[e.id] ? ' (' + dbNum(d.maxBy[e.id]) + 'đ)' : ''))],
-    align: ['center', 'left'], rows: gradeRows, widths: [6, 28],
-    summaryRows: [agg('Trung bình', (v) => v.reduce((a, b) => a + b, 0) / v.length), agg('Cao nhất', (v) => Math.max(...v)), agg('Thấp nhất', (v) => Math.min(...v))],
-    notes: ['Điểm bài tập là điểm đã chấm; điểm bài kiểm tra là lượt làm có điểm cao nhất. Ô trống: chưa nộp, chưa chấm hoặc chưa làm.'],
+    name: 'Số câu đúng', title: 'SỐ CÂU ĐÚNG TRÊN SỐ CÂU ĐÃ ĐÁNH GIÁ',
+    headers: ['STT', 'Học sinh', ...d.assignments.map((a) => a.title)],
+    align: ['center', 'left'], rows: countRows, widths: [6, 28],
+    notes: ['Mỗi ô có dạng số câu đúng / số câu đã đánh giá. Câu đang chờ đánh giá không được tính vào mẫu số.'],
   });
   /* 4. Mục tiêu */
   sheets.push({
     name: 'Mục tiêu', title: 'MỨC NẮM VỮNG THEO MỤC TIÊU HỌC TẬP',
     headers: ['STT', 'Mã mục tiêu', 'Chủ đề', 'Mục tiêu', 'Số HS có dữ liệu', 'Nắm vững TB', 'Số HS đạt ≥ 0,8', 'Tỉ lệ đạt', 'Lỗ hổng mở'],
     align: ['center', 'center', 'left', 'left', 'center', 'center', 'center', 'center', 'center'], widths: [6, 14, 26, 60, 12, 12, 12, 11, 10],
-    rows: objRows.map((x, i) => [i + 1, x.o.code, x.topic, x.o.description, { v: x.n, fmt: 'int' }, x.avg == null ? '' : { v: x.avg, fmt: 'pct', tone: dbRepToneOf(x.avg) }, { v: x.reach, fmt: 'int' }, x.n ? { v: x.reach / x.n, fmt: 'pct' } : '', { v: x.gaps, fmt: 'int' }]),
+    rows: objRows.map((x, i) => [i + 1, dbFormatObjectiveCode(x.o.code), x.topic, x.o.description, { v: x.n, fmt: 'int' }, x.avg == null ? '' : { v: x.avg, fmt: 'pct', tone: dbRepToneOf(x.avg) }, { v: x.reach, fmt: 'int' }, x.n ? { v: x.reach / x.n, fmt: 'pct' } : '', { v: x.gaps, fmt: 'int' }]),
     notes: ['Màu nền cột “Nắm vững TB”: xanh từ 0,8 trở lên; vàng từ 0,5 đến dưới 0,8; đỏ dưới 0,5.'],
   });
   /* 5. Cần hỗ trợ */
   sheets.push({
     name: 'Cần hỗ trợ', title: 'HỌC SINH CẦN QUAN TÂM, HỖ TRỢ',
-    headers: ['STT', 'Học sinh', 'Điểm TB chung (/10)', 'Xếp loại', 'Bài tập đã nộp', 'Lỗ hổng mở', 'Lý do'],
-    align: ['center', 'left', 'center', 'center', 'center', 'center', 'left'], widths: [6, 28, 14, 12, 14, 11, 60],
-    rows: st.watch.length ? st.watch.map((p, i) => [i + 1, p.name, dbRepSc(p.n.overall), dbRepBandCell(p.n.band), p.n.submitted + '/' + p.n.totalAsg, { v: p.n.openGaps, fmt: 'int' }, p.n.reasons.join('; ')]) : [{ section: 'Không có học sinh nào thuộc diện cần quan tâm theo các tiêu chí ở trang “Ghi chú”.' }],
+    headers: ['STT', 'Học sinh', 'Tỉ lệ câu đúng', 'Bài tập đã nộp', 'Lỗ hổng mở', 'Lý do'],
+    align: ['center', 'left', 'center', 'center', 'center', 'left'], widths: [6, 28, 14, 14, 11, 60],
+    rows: st.watch.length ? st.watch.map((p, i) => [i + 1, p.name, dbRepRateCell(p.n.overall), p.n.submitted + '/' + p.n.totalAsg, { v: p.n.openGaps, fmt: 'int' }, p.n.reasons.join('; ')]) : [{ section: 'Không có học sinh nào thuộc diện cần quan tâm theo các tiêu chí hỗ trợ.' }],
   });
   sheets.push(noteSheet);
   return sheets;
@@ -387,10 +358,8 @@ function dbRepSheetsStudent(d, stuId, noteSheet) {
     rows: [
       { section: 'CHỈ SỐ CHUNG' },
       ['Bài tập đã nộp', n.submitted + '/' + n.totalAsg, ''],
-      ['Điểm bài tập TB (thang 10)', dbRepSc(n.asgAvg), 'Trung bình các bài tập đã chấm'],
-      ['Điểm kiểm tra TB (thang 10)', dbRepSc(n.exAvg), 'Trung bình điểm cao nhất mỗi bài kiểm tra'],
-      ['Điểm TB chung (thang 10)', dbRepSc(n.overall), ''],
-      ['Xếp loại', dbRepBandCell(n.band), ''],
+      ['Số câu đúng / đã đánh giá', `${n.correct} / ${n.evaluated}`, 'Câu chưa được đánh giá không tính vào mẫu số'],
+      ['Tỉ lệ câu đúng', dbRepRateCell(n.asgAvg), 'Chỉ dùng để hỗ trợ học tập'],
       ['Mức nắm vững TB', dbRepPc(n.masteryAvg), ''],
       ['Mục tiêu đạt ≥ 0,8', n.mastered + '/' + n.objTotal, ''],
       ['Lỗ hổng đang mở', { v: n.openGaps, fmt: 'int', tone: n.openGaps ? 'warn' : undefined }, ''],
@@ -402,21 +371,17 @@ function dbRepSheetsStudent(d, stuId, noteSheet) {
     ],
   });
   sheets.push({
-    name: 'Bài tập', title: 'KẾT QUẢ BÀI TẬP', headers: ['STT', 'Bài tập', 'Hạn nộp', 'Điểm', 'Điểm tối đa', 'Trạng thái'], align: ['center', 'left', 'center', 'center', 'center', 'center'], widths: [6, 44, 14, 10, 12, 14],
-    rows: r.assignments.map((a, i) => { const sub = r.subs.find((s) => s.assignment_id === a.id); return [i + 1, a.title, dbDate(a.due_at), sub && sub.score != null ? Number(sub.score) : '', { v: Number(a.max_score || 10), fmt: 'int' }, sub ? (sub.score == null ? { v: 'Chưa chấm', tone: 'warn' } : 'Đã chấm') : { v: 'Chưa nộp', tone: 'bad' }]; }),
-  });
-  sheets.push({
-    name: 'Kiểm tra', title: 'KẾT QUẢ BÀI KIỂM TRA', headers: ['STT', 'Bài kiểm tra', 'Số lượt làm', 'Điểm cao nhất', 'Điểm tối đa'], align: ['center', 'left', 'center', 'center', 'center'], widths: [6, 44, 12, 14, 12],
-    rows: r.assessments.map((e, i) => { const att = r.atts.filter((t) => t.assessment_id === e.id); const best = Math.max(-1, ...att.map((t) => (t.total_score == null ? -1 : Number(t.total_score)))); const max = r.maxBy[e.id]; return [i + 1, e.title, { v: att.length, fmt: 'int' }, best >= 0 ? best : '', max ? Number(max) : '']; }),
+    name: 'Bài tập', title: 'KẾT QUẢ BÀI TẬP', headers: ['STT', 'Bài tập', 'Hạn nộp', 'Câu đúng / đã đánh giá', 'Trạng thái'], align: ['center', 'left', 'center', 'center', 'center'], widths: [6, 44, 14, 20, 14],
+    rows: r.assignments.map((a, i) => { const sub = r.subs.find((s) => s.assignment_id === a.id); return [i + 1, a.title, dbDate(a.due_at), sub && Number(sub.evaluated_count || 0) ? `${Number(sub.correct_count || 0)}/${Number(sub.evaluated_count)}` : '', sub ? (sub.graded_at == null ? { v: 'Còn câu chờ đánh giá', tone: 'warn' } : 'Đã đánh giá') : { v: 'Chưa nộp', tone: 'bad' }]; }),
   });
   sheets.push({
     name: 'Nắm vững', title: 'MỨC NẮM VỮNG THEO MỤC TIÊU', headers: ['STT', 'Mã mục tiêu', 'Chủ đề', 'Mục tiêu', 'Mức nắm vững'], align: ['center', 'center', 'left', 'left', 'center'], widths: [6, 14, 26, 60, 14],
-    rows: r.objectives.map((o, i) => { const m = r.mast.find((x) => x.objective_id === o.id); const v = m && m.mastery_score != null ? Number(m.mastery_score) : null; return [i + 1, o.code, (byTopic[(byLesson[o.lesson_id] || {}).topic_id] || {}).title || '', o.description, v == null ? '' : { v, fmt: 'pct', tone: dbRepToneOf(v) }]; }),
+    rows: r.objectives.map((o, i) => { const m = r.mast.find((x) => x.objective_id === o.id); const v = m && m.mastery_score != null ? Number(m.mastery_score) : null; return [i + 1, dbFormatObjectiveCode(o.code), (byTopic[(byLesson[o.lesson_id] || {}).topic_id] || {}).title || '', o.description, v == null ? '' : { v, fmt: 'pct', tone: dbRepToneOf(v) }]; }),
     notes: ['Màu nền: xanh từ 0,8 trở lên; vàng từ 0,5 đến dưới 0,8; đỏ dưới 0,5.'],
   });
   sheets.push({
     name: 'Lỗ hổng', title: 'LỖ HỔNG KIẾN THỨC ĐANG MỞ', headers: ['STT', 'Mã mục tiêu', 'Mục tiêu', 'Nguyên nhân'], align: ['center', 'center', 'left', 'left'], widths: [6, 14, 60, 40],
-    rows: r.gaps.filter((g) => g.status === 'OPEN').length ? r.gaps.filter((g) => g.status === 'OPEN').map((g, i) => [i + 1, (byObj[g.objective_id] || {}).code || '', (byObj[g.objective_id] || {}).description || '', g.reason || 'Mức nắm vững dưới 0,8']) : [{ section: 'Không có lỗ hổng nào đang mở.' }],
+    rows: r.gaps.filter((g) => g.status === 'OPEN').length ? r.gaps.filter((g) => g.status === 'OPEN').map((g, i) => [i + 1, dbFormatObjectiveCode((byObj[g.objective_id] || {}).code || ''), (byObj[g.objective_id] || {}).description || '', g.reason || 'Mức nắm vững dưới 0,8']) : [{ section: 'Không có lỗ hổng nào đang mở.' }],
   });
   sheets.push(noteSheet);
   return sheets;
@@ -443,37 +408,34 @@ function dbRepWordClass(d, ctx) {
   secs.push({
     heading: 'I. THÔNG TIN CHUNG',
     paragraphs: [`Căn cứ dữ liệu học tập ghi nhận trên hệ thống EducMind đến ${ctx.generatedAt}, giáo viên bộ môn ${org.subject} báo cáo kết quả học tập của lớp ${ctx.className} (năm học ${ctx.schoolYear}${org.term ? ', ' + org.term : ''}) như sau:`],
-    keyValue: [['Lớp', ctx.className], ['Môn học', org.subject], ['Số học sinh', st.count], ['Số bài tập đã giao', d.assignments.length], ['Số bài kiểm tra', d.assessments.length], ['Số mục tiêu học tập', d.objectives.length]],
+    keyValue: [['Lớp', ctx.className], ['Môn học', org.subject], ['Số học sinh', st.count], ['Số bài tập đã giao', d.assignments.length], ['Số mục tiêu học tập', d.objectives.length]],
   });
   secs.push({
-    heading: 'II. KẾT QUẢ CHUNG',
+    heading: 'II. TIẾN ĐỘ CHUNG',
     kpis: [
-      { label: 'Điểm bài tập TB', value: st.asgAvg == null ? '—' : dbRepS(st.asgAvg), note: 'thang 10' },
-      { label: 'Điểm kiểm tra TB', value: st.exAvg == null ? '—' : dbRepS(st.exAvg), note: 'thang 10' },
+      { label: 'Tỉ lệ câu đúng', value: st.asgAvg == null ? '—' : dbRepS(st.asgAvg), note: `${st.totalCorrect}/${st.totalEvaluated} câu đã đánh giá` },
       { label: 'Tỉ lệ nộp bài tập', value: st.submitRate == null ? '—' : dbRepPctTxt(st.submitRate), note: st.totalSub + ' bài đã nộp' },
       { label: 'Nắm vững TB', value: st.masteryAvg == null ? '—' : dbRepPctTxt(st.masteryAvg), note: 'các mục tiêu có dữ liệu' },
     ],
     table: {
-      headers: ['Mức kết quả chung', 'Khoảng điểm (thang 10)', 'Số học sinh', 'Tỉ lệ'], align: ['left', 'left', 'center', 'center'], widths: [30, 34, 18, 18],
-      rows: st.dist.map((x) => [{ v: x.band.label, tone: x.band.tone || undefined }, x.band.range, { v: x.count, fmt: 'int' }, st.withData ? { v: x.count / st.withData, fmt: 'pct' } : '']),
-      summaryRows: [['Tổng số học sinh đã có điểm', '', { v: st.withData, fmt: 'int' }, st.withData ? { v: 1, fmt: 'pct' } : '']],
+      headers: ['Câu đúng', 'Câu đã đánh giá', 'Tỉ lệ câu đúng'], align: ['center', 'center', 'center'], widths: [33, 33, 34],
+      rows: [[{ v: st.totalCorrect, fmt: 'int' }, { v: st.totalEvaluated, fmt: 'int' }, st.asgAvg == null ? '—' : dbRepRateCell(st.asgAvg)]],
     },
     bullets: text.obs,
   });
   secs.push({
-    heading: 'III. KẾT QUẢ TỪNG HỌC SINH',
+    heading: 'III. TIẾN ĐỘ TỪNG HỌC SINH',
     table: {
-      headers: ['STT', 'Học sinh', 'Bài tập nộp', 'Điểm BT (/10)', 'Điểm KT (/10)', 'Điểm chung (/10)', 'Xếp loại', 'Nắm vững', 'Lỗ hổng mở'],
-      align: ['center', 'left', 'center', 'center', 'center', 'center', 'center', 'center', 'center'], widths: [5, 25, 9, 10, 10, 10, 11, 10, 10],
-      rows: st.per.map((p, i) => [i + 1, p.name, p.n.submitted + '/' + p.n.totalAsg, dbRepSc(p.n.asgAvg), dbRepSc(p.n.exAvg), dbRepSc(p.n.overall), dbRepBandCell(p.n.band), dbRepPc(p.n.masteryAvg), { v: p.n.openGaps, fmt: 'int' }]),
-      summaryRows: [['', 'Trung bình lớp', '', dbRepSc(st.asgAvg), dbRepSc(st.exAvg), dbRepSc(st.overall), '', dbRepPc(st.masteryAvg), '']],
+      headers: ['STT', 'Học sinh', 'Bài tập nộp', 'Câu đúng', 'Câu đã đánh giá', 'Tỉ lệ câu đúng', 'Nắm vững', 'Lỗ hổng mở'],
+      align: ['center', 'left', 'center', 'center', 'center', 'center', 'center', 'center'], widths: [5, 25, 9, 10, 12, 12, 10, 10],
+      rows: st.per.map((p, i) => [i + 1, p.name, p.n.submitted + '/' + p.n.totalAsg, p.n.correct, p.n.evaluated, dbRepRateCell(p.n.asgAvg), dbRepPc(p.n.masteryAvg), { v: p.n.openGaps, fmt: 'int' }]),
     },
   });
   secs.push({
     heading: 'IV. HỌC SINH CẦN QUAN TÂM',
     ...(st.watch.length ? {
       text: `Có ${st.watch.length}/${st.count} học sinh có ít nhất một dấu hiệu cần theo dõi (tiêu chí nêu ở Phụ lục 3):`,
-      table: { headers: ['STT', 'Học sinh', 'Điểm chung (/10)', 'Xếp loại', 'Lý do'], align: ['center', 'left', 'center', 'center', 'left'], widths: [6, 24, 14, 12, 44], rows: st.watch.map((p, i) => [i + 1, p.name, dbRepSc(p.n.overall), dbRepBandCell(p.n.band), p.n.reasons.join('; ')]) },
+      table: { headers: ['STT', 'Học sinh', 'Tỉ lệ câu đúng', 'Lý do'], align: ['center', 'left', 'center', 'left'], widths: [6, 24, 14, 56], rows: st.watch.map((p, i) => [i + 1, p.name, dbRepRateCell(p.n.overall), p.n.reasons.join('; ')]) },
     } : { text: 'Chưa có học sinh nào thuộc diện cần quan tâm theo các tiêu chí đã nêu.' }),
   });
   secs.push({
@@ -481,7 +443,7 @@ function dbRepWordClass(d, ctx) {
     ...(text.weak.length ? {
       text: `${text.weak.length} mục tiêu có mức nắm vững trung bình của lớp thấp nhất (dưới 0,8):`,
       table: { headers: ['Mã', 'Mục tiêu', 'Nắm vững TB', 'HS đạt ≥ 0,8', 'Lỗ hổng mở'], align: ['center', 'left', 'center', 'center', 'center'], widths: [10, 48, 14, 14, 14],
-        rows: text.weak.map((x) => [x.o.code, x.o.description, { v: x.avg, fmt: 'pct', tone: dbRepToneOf(x.avg) }, x.reach + '/' + x.n, { v: x.gaps, fmt: 'int' }]) },
+        rows: text.weak.map((x) => [dbFormatObjectiveCode(x.o.code), x.o.description, { v: x.avg, fmt: 'pct', tone: dbRepToneOf(x.avg) }, x.reach + '/' + x.n, { v: x.gaps, fmt: 'int' }]) },
     } : { text: 'Chưa có mục tiêu nào có mức nắm vững trung bình dưới 0,8 trong dữ liệu hiện có.' }),
   });
   secs.push({
@@ -491,12 +453,12 @@ function dbRepWordClass(d, ctx) {
   });
   secs.push({ signatures: [{ title: 'TỔ TRƯỞNG CHUYÊN MÔN', note: '(Xác nhận, ký, ghi rõ họ tên)' }, { title: org.position.toUpperCase(), name: org.author }], recipients: ctx.recipients });
   /* Phụ lục: giấy ngang */
-  const scoreSheet = dbRepSheetsClass(d, { name: 'x', headers: [], rows: [] }).find((s) => s.name === 'Bảng điểm');
-  secs.push({ landscape: true, heading: 'PHỤ LỤC 1. BẢNG ĐIỂM CHI TIẾT', table: { headers: scoreSheet.headers, rows: scoreSheet.rows, summaryRows: scoreSheet.summaryRows, align: ['center', 'left'], dash: true }, note: 'Ô “—”: chưa nộp, chưa chấm hoặc chưa làm bài.' });
+  const countSheet = dbRepSheetsClass(d, { name: 'x', headers: [], rows: [] }).find((s) => s.name === 'Số câu đúng');
+  secs.push({ landscape: true, heading: 'PHỤ LỤC 1. SỐ CÂU ĐÚNG THEO BÀI TẬP', table: { headers: countSheet.headers, rows: countSheet.rows, align: ['center', 'left'], dash: true }, note: 'Mỗi ô có dạng số câu đúng / số câu đã đánh giá.' });
   secs.push({
     landscape: true, heading: 'PHỤ LỤC 2. MỨC NẮM VỮNG THEO MỤC TIÊU HỌC TẬP', pageBreak: true,
     table: { headers: ['STT', 'Mã', 'Chủ đề', 'Mục tiêu', 'HS có dữ liệu', 'Nắm vững TB', 'HS đạt ≥ 0,8', 'Lỗ hổng mở'], align: ['center', 'center', 'left', 'left', 'center', 'center', 'center', 'center'], widths: [5, 8, 20, 41, 9, 9, 9, 9],
-      rows: objRows.map((x, i) => [i + 1, x.o.code, x.topic, x.o.description, { v: x.n, fmt: 'int' }, x.avg == null ? '' : { v: x.avg, fmt: 'pct', tone: dbRepToneOf(x.avg) }, { v: x.reach, fmt: 'int' }, { v: x.gaps, fmt: 'int' }]) },
+      rows: objRows.map((x, i) => [i + 1, dbFormatObjectiveCode(x.o.code), x.topic, x.o.description, { v: x.n, fmt: 'int' }, x.avg == null ? '' : { v: x.avg, fmt: 'pct', tone: dbRepToneOf(x.avg) }, { v: x.reach, fmt: 'int' }, { v: x.gaps, fmt: 'int' }]) },
   });
   secs.push({ landscape: true, heading: 'PHỤ LỤC 3. GHI CHÚ CÁCH TÍNH', pageBreak: true, table: { headers: ['Chỉ số', 'Cách hiểu'], rows: dbRepNotes(), align: ['left', 'left'], widths: [22, 78] } });
   return secs;
@@ -512,18 +474,16 @@ function dbRepWordStudent(d, stuId, ctx) {
     {
       heading: 'II. KẾT QUẢ TỔNG HỢP',
       kpis: [
-        { label: 'Điểm bài tập TB', value: n.asgAvg == null ? '—' : dbRepS(n.asgAvg), note: 'thang 10' },
-        { label: 'Điểm kiểm tra TB', value: n.exAvg == null ? '—' : dbRepS(n.exAvg), note: 'thang 10' },
+        { label: 'Tỉ lệ câu đúng', value: n.asgAvg == null ? '—' : dbRepS(n.asgAvg), note: `${n.correct}/${n.evaluated} câu đã đánh giá` },
         { label: 'Nắm vững TB', value: n.masteryAvg == null ? '—' : dbRepPctTxt(n.masteryAvg), note: n.mastered + '/' + n.objTotal + ' mục tiêu đạt' },
-        { label: 'Lỗ hổng đang mở', value: n.openGaps, note: n.band ? 'Xếp loại chung: ' + n.band.label : '' },
+        { label: 'Lỗ hổng đang mở', value: n.openGaps, note: '' },
       ],
       bullets: text.obs,
     },
-    { heading: 'III. KẾT QUẢ BÀI TẬP', table: { headers: get('Bài tập').headers, rows: get('Bài tập').rows, align: get('Bài tập').align, widths: [6, 44, 15, 11, 12, 12] } },
-    { heading: 'IV. KẾT QUẢ BÀI KIỂM TRA', table: { headers: get('Kiểm tra').headers, rows: get('Kiểm tra').rows, align: get('Kiểm tra').align, widths: [7, 47, 14, 17, 15] } },
-    { heading: 'V. MỨC NẮM VỮNG THEO MỤC TIÊU', table: { headers: get('Nắm vững').headers, rows: get('Nắm vững').rows, align: get('Nắm vững').align, widths: [6, 11, 21, 46, 16] } },
-    { heading: 'VI. LỖ HỔNG KIẾN THỨC ĐANG MỞ', ...(openGaps.length ? { table: { headers: get('Lỗ hổng').headers, rows: get('Lỗ hổng').rows, align: get('Lỗ hổng').align, widths: [6, 12, 52, 30] } } : { text: 'Không có lỗ hổng nào đang mở.' }) },
-    { heading: 'VII. NHẬN XÉT VÀ ĐỀ XUẤT', bullets: text.rec, fillLabel: ctx.teacher ? 'Ý kiến bổ sung của giáo viên:' : 'Ghi chú cá nhân:', fillLines: 3 },
+    { heading: 'III. KẾT QUẢ BÀI TẬP', table: { headers: get('Bài tập').headers, rows: get('Bài tập').rows, align: get('Bài tập').align, widths: [6, 44, 15, 20, 15] } },
+    { heading: 'IV. MỨC NẮM VỮNG THEO MỤC TIÊU', table: { headers: get('Nắm vững').headers, rows: get('Nắm vững').rows, align: get('Nắm vững').align, widths: [6, 11, 21, 46, 16] } },
+    { heading: 'V. LỖ HỔNG KIẾN THỨC ĐANG MỞ', ...(openGaps.length ? { table: { headers: get('Lỗ hổng').headers, rows: get('Lỗ hổng').rows, align: get('Lỗ hổng').align, widths: [6, 12, 52, 30] } } : { text: 'Không có lỗ hổng nào đang mở.' }) },
+    { heading: 'VI. NHẬN XÉT VÀ ĐỀ XUẤT', bullets: text.rec, fillLabel: ctx.teacher ? 'Ý kiến bổ sung của giáo viên:' : 'Ghi chú cá nhân:', fillLines: 3 },
     { signatures: ctx.teacher ? [{ title: org.position.toUpperCase(), name: org.author }, { title: 'TỔ TRƯỞNG CHUYÊN MÔN', note: '(Xác nhận, ký, ghi rõ họ tên)' }] : [{ title: 'HỌC SINH', name: name }, { title: 'GIÁO VIÊN XÁC NHẬN' }], recipients: ctx.recipients },
     { heading: 'GHI CHÚ CÁCH TÍNH', table: { headers: ['Chỉ số', 'Cách hiểu'], rows: dbRepNotes(), align: ['left', 'left'], widths: [22, 78] } },
   ];

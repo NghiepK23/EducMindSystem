@@ -1,6 +1,8 @@
 /* EducMind · js/db/03-classes.js
    Trang Lớp học: giáo viên tạo / sửa / xóa lớp, xem mã lớp, thêm và gỡ học sinh; học sinh vào lớp bằng mã. */
 
+let DB_CLASSES_TAB = 'list';
+
 DB_PAGES.classes = {
   noClass: true,
   title: () => (dbIsTeacher() ? 'Lớp học phụ trách' : 'Lớp của em'),
@@ -12,8 +14,8 @@ DB_PAGES.classes = {
     const [members, courses] = await Promise.all([dbCallIn(EducMindDB.listMembers, ids), dbCall(EducMindDB.listCoursesForClasses(ids))]);
     const coursesByClass = Object.fromEntries(courses.map((course) => [course.class_id, course]));
     if (dbIsTeacher()) {
-      const [invites, profiles, archived] = await Promise.all([dbCallIn(EducMindDB.listInvites, ids), dbCallIn(EducMindDB.listProfiles, members.map((m) => m.student_id)), dbCall(EducMindDB.listArchivedClasses())]);
-      return { members, invites, profiles: dbById(profiles), courses: coursesByClass, archived };
+      const [invites, profiles] = await Promise.all([dbCallIn(EducMindDB.listInvites, ids), dbCallIn(EducMindDB.listProfiles, members.map((m) => m.student_id))]);
+      return { members, invites, profiles: dbById(profiles), courses: coursesByClass };
     }
     const teachers = await dbCallIn(EducMindDB.listProfiles, DB.classes.map((c) => c.owner_teacher_id));
     return { members, profiles: dbById(teachers), courses: coursesByClass };
@@ -34,10 +36,10 @@ function dbClassesTeacher(d) {
   const cards = DB.classes.map((c) => {
     const n = (byClass[c.id] || []).length, code = dbActiveCode(d.invites, c.id);
     const subject = (d.courses || {})[c.id]?.title || '';
-    return `<div class="classcard${c.id === DB.classId ? ' selected' : ''}">
+    return `<div class="classcard${c.id === DB.classId ? ' selected' : ''}" data-act="selectClass" data-id="${h(c.id)}">
       <div class="classcard-top">
         <button type="button" class="classcard-name" data-act="selectClass" data-id="${h(c.id)}" ${c.id === DB.classId ? 'aria-current="true"' : ''}><b>${h(c.name)}</b></button>
-        <div class="classcard-actions">${dbBtn('Sửa', 'editClass', { id: c.id }, 'light mini')}${dbBtn('Xóa', 'archiveClass', { id: c.id }, 'light mini danger-soft')}</div>
+        <div class="classcard-actions">${dbBtn('Sửa', 'editClass', { id: c.id }, 'light mini')}${dbBtn('Xóa vĩnh viễn', 'deleteClass', { id: c.id }, 'light mini danger-soft')}</div>
       </div>
       <div class="meta">Môn học: <b>${h(subject || 'Chưa thiết lập')}</b></div>
       <div class="meta">${dbClassMeta(c) || 'Chưa ghi khối / năm học'}</div>
@@ -45,37 +47,39 @@ function dbClassesTeacher(d) {
     </div>`;
   }).join('');
   const cur = dbClass();
+  const savedTab = dbUiTab('selectClassTab', DB_CLASSES_TAB);
+  const activeTab = ['list', 'create', 'members'].includes(savedTab) ? savedTab : 'list';
+  const membersPanel = cur ? dbClassMembersPanel(cur, d) : `<section class="panel" aria-labelledby="db-h-members">
+    <h2 id="db-h-members">Học sinh lớp</h2><p class="lead">Hãy chọn một lớp để xem và quản lý học sinh.</p>
+  </section>`;
   return `
+  <div class="folder-tabs split-3 db-settings-tabs db-class-tabs" role="tablist" aria-label="Nội dung lớp học">
+    <button id="db-class-tab-list" type="button" role="tab" aria-selected="${activeTab === 'list'}" aria-controls="db-class-panel-list" data-act="selectClassTab" data-tab="list">Danh sách lớp</button>
+    <button id="db-class-tab-create" type="button" role="tab" aria-selected="${activeTab === 'create'}" aria-controls="db-class-panel-create" data-act="selectClassTab" data-tab="create">Tạo lớp mới</button>
+    <button id="db-class-tab-members" type="button" role="tab" aria-selected="${activeTab === 'members'}" aria-controls="db-class-panel-members" data-act="selectClassTab" data-tab="members">Học sinh lớp</button>
+  </div>
+  <div id="db-class-panel-list" class="db-class-tab-panel" role="tabpanel" aria-labelledby="db-class-tab-list" ${activeTab !== 'list' ? 'hidden' : ''}>
   <section class="panel" aria-labelledby="db-h-classes">
-    <h2 id="db-h-classes">Danh sách lớp</h2>
-    <p class="lead">${DB.classes.length ? DB.classes.length + ' lớp · bấm vào tên lớp để chọn lớp làm việc.' : 'Chưa có lớp nào. Hãy tạo lớp đầu tiên ở khung bên dưới.'}</p>
+    <div class="row between"><h2 id="db-h-classes">Danh sách lớp</h2>${DB.classes.length ? dbInfo('Bấm vào tên lớp để chọn lớp làm việc.', 'Cách chọn lớp') : ''}</div>
+    ${DB.classes.length ? '' : '<p class="lead">Chưa có lớp nào. Hãy tạo lớp đầu tiên ở khung bên dưới.</p>'}
     ${cards ? `<div class="grid db-class-grid">${cards}</div>` : ''}
   </section>
+  </div>
+  <div id="db-class-panel-create" class="db-class-tab-panel" role="tabpanel" aria-labelledby="db-class-tab-create" ${activeTab !== 'create' ? 'hidden' : ''}>
   <section class="panel" aria-labelledby="db-h-newclass">
     <h2 id="db-h-newclass">Tạo lớp mới</h2>
     <form data-act="createClass" class="db-form-row" novalidate>
-      ${dbField('Tên lớp', 'db-class-name', `<input id="db-class-name" name="name" maxlength="100" placeholder="Ví dụ: 10A1" required>`)}
-      ${dbField('Môn học', 'db-class-subject', `<input id="db-class-subject" name="subject" maxlength="120" placeholder="Ví dụ: Toán, Ngữ văn, Vật lí" required>`)}
-      ${dbField('Khối', 'db-class-grade', `<input id="db-class-grade" name="grade" type="number" min="${EDUCMIND_GRADE_MIN}" max="${EDUCMIND_GRADE_MAX}" inputmode="numeric" placeholder="${EDUCMIND_GRADE_RANGE_LABEL}">`)}
+      ${dbField('Tên lớp', 'db-class-name', educmindClassPicker('db-class-name', 'name', '', true))}
+      ${dbField('Môn học', 'db-class-subject', educmindSubjectSelect('db-class-subject', 'subject', '', true))}
       ${dbField('Năm học', 'db-class-year', `<input id="db-class-year" name="year" maxlength="20" placeholder="2026-2027">`)}
-      <button type="submit" class="btn">Tạo lớp</button>
+      <button type="submit" class="btn icon-only" aria-label="Tạo lớp" title="Tạo lớp">${ic('plus', 18)}<span class="sr">Tạo lớp</span></button>
       ${dbFormError()}
     </form>
   </section>
-  ${cur ? dbClassMembersPanel(cur, d) : ''}${dbArchivedClassesPanel(d)}`;
-}
-
-/* Lớp đã lưu trữ (deleted_at khác rỗng): chỉ giáo viên thấy, bấm “Mở lại” để khôi phục. */
-function dbArchivedClassesPanel(d) {
-  const list = d.archived || [];
-  if (!list.length) return '';
-  const rows = list.map((c) => `<tr><th scope="row">${h(c.name)}</th><td>${dbClassMeta(c) || '—'}</td><td>${dbDateTime(c.deleted_at)}</td><td class="db-cell-actions">${dbBtn('Mở lại', 'restoreClass', { id: c.id }, 'mini')}</td></tr>`);
-  return `
-  <section class="panel" aria-labelledby="db-h-archived">
-    <h2 id="db-h-archived">Lớp đã lưu trữ</h2>
-    <p class="lead">Lớp đã xóa vẫn được giữ trong cơ sở dữ liệu. Bấm “Mở lại” để lớp xuất hiện trở lại với giáo viên và học sinh.</p>
-    ${dbTable(['Lớp', 'Khối · năm học', 'Đã lưu trữ lúc', '<span class="sr">Thao tác</span>'], rows, 'Lớp đã lưu trữ')}
-  </section>`;
+  </div>
+  <div id="db-class-panel-members" class="db-class-tab-panel" role="tabpanel" aria-labelledby="db-class-tab-members" ${activeTab !== 'members' ? 'hidden' : ''}>
+    ${membersPanel}
+  </div>`;
 }
 
 function dbClassMembersPanel(c, d) {
@@ -91,14 +95,20 @@ function dbClassMembersPanel(c, d) {
       <div><h2 id="db-h-members">Học sinh lớp ${h(c.name)}</h2><p class="lead">${list.length} học sinh</p></div>
       <div class="db-codebox"><span class="muted">Mã lớp</span><b class="db-code" id="db-join-code">${h(code || '—')}</b>${code ? dbBtn('Sao chép', 'copyCode', { code }, 'light mini') : ''}${dbBtn('Tạo mã mới', 'regenCode', { id: c.id }, 'light mini')}</div>
     </div>
-    <form data-act="addStudent" class="db-form-row db-class-member-add" novalidate>
-      ${dbField('Thêm học sinh bằng email', 'db-add-email', `<input id="db-add-email" name="email" type="email" placeholder="email học sinh đã đăng ký" autocomplete="off" required>`)}
-      <button type="submit" class="btn light">Thêm vào lớp</button>
-      ${dbBtn('Tạo tài khoản học sinh', 'createStudentAccount', { id: c.id, name: c.name }, 'light')}
-      ${dbFormError()}
-    </form>
+    <div class="db-class-member-add">
+      <form data-act="addStudent" class="db-form-row db-class-member-add-form" novalidate>
+        ${dbField('Thêm học sinh bằng email', 'db-add-email', `<input id="db-add-email" name="email" type="email" placeholder="email học sinh đã đăng ký" autocomplete="off" required>`)}
+        ${dbFormError()}
+      </form>
+      <div class="db-class-member-create">
+        <button type="button" class="btn light" data-act="createStudentAccount" data-id="${h(c.id)}" data-name="${h(c.name)}">Tạo tài khoản học sinh</button>
+      </div>
+    </div>
     <div class="db-class-import">
-      <div><b>Thêm học sinh bằng file Excel</b><p class="muted">Dùng đúng các cột STT, Họ và tên, Email. Học sinh cần có tài khoản đăng ký bằng email trong tệp; tên hiển thị trong lớp lấy từ tài khoản.</p></div>
+      <div class="db-class-import-header">
+        <div class="db-class-import-info">${dbInfo('Dùng đúng các cột STT, Họ và tên, Email. Học sinh cần có tài khoản đăng ký bằng email trong tệp; tên hiển thị trong lớp lấy từ tài khoản.', 'Hướng dẫn nhập danh sách học sinh')}</div>
+        <div class="db-class-import-heading"><b>Thêm học sinh bằng file Excel</b></div>
+      </div>
       <div class="row">
         ${dbBtn('Tải file mẫu Excel', 'downloadClassStudentsTemplate', {}, 'light')}
         ${dbBtn('Chọn file Excel', 'pickClassStudentsFile', {}, 'light')}
@@ -129,12 +139,18 @@ function dbClassesStudent(d) {
     </form>
   </section>
   <section class="panel" aria-labelledby="db-h-classes">
-    <h2 id="db-h-classes">Lớp đang học</h2>
-    ${cards ? `<p class="lead">Bấm vào tên lớp để chọn lớp đang xem.</p><div class="grid db-class-grid">${cards}</div>` : dbEmpty('Em chưa vào lớp nào.')}
+    <div class="row between"><h2 id="db-h-classes">Lớp đang học</h2>${cards ? dbInfo('Bấm vào tên lớp để chọn lớp đang xem.', 'Cách chọn lớp') : ''}</div>
+    ${cards ? `<div class="grid db-class-grid">${cards}</div>` : dbEmpty('Em chưa vào lớp nào.')}
   </section>`;
 }
 
 /* ===== Thao tác ===== */
+DB_ACT.selectClassTab = (el) => {
+  const tab = el.dataset.tab;
+  if (!['list', 'create', 'members'].includes(tab)) throw new Error('Mục lớp học không hợp lệ.');
+  DB_CLASSES_TAB = tab;
+  render();
+};
 DB_ACT.selectClass = (el) => dbSetClass(el.dataset.id, 'classes');
 DB_ACT.copyCode = async (el) => {
   try { await navigator.clipboard.writeText(el.dataset.code); toast('Đã sao chép mã lớp ' + el.dataset.code + '.'); }
@@ -148,24 +164,12 @@ DB_ACT.regenCode = (el) => {
     toast('Mã lớp mới: ' + code + '. Mã cũ không dùng được nữa.');
   });
 };
-DB_ACT.restoreClass = (el) => dbRun(el, async () => {
-  const c = (DB.data.archived || []).find((x) => x.id === el.dataset.id);
-  if (!c) throw new Error('Không tìm thấy lớp cần mở lại.');
-  await dbCall(EducMindDB.restoreClass(c.id));
-}, 'Đã mở lại lớp.');
 function dbReadClassForm(v) {
   const name = (v.name || '').trim();
-  if (!name) throw new Error('Nhập tên lớp.');
-  if (name.length > 100) throw new Error('Tên lớp tối đa 100 ký tự.');
+  if (!educmindClassIsValid(name)) throw new Error('Hãy chọn lớp trong danh mục hiện tại.');
   const subject = (v.subject || '').trim();
-  if (!subject) throw new Error('Nhập tên môn học.');
-  if (subject.length > 120) throw new Error('Tên môn học tối đa 120 ký tự.');
-  let grade = null;
-  if (v.grade !== '' && v.grade != null) {
-    grade = Number(v.grade);
-    if (!educmindGradeIsValid(grade)) throw new Error(`Khối là số nguyên từ ${EDUCMIND_GRADE_MIN} đến ${EDUCMIND_GRADE_MAX} (có thể để trống).`);
-  }
-  return { name, subject, grade, year: (v.year || '').trim() || null };
+  if (!educmindSubjectIsValid(subject)) throw new Error('Hãy chọn môn học trong danh sách.');
+  return { name, subject, grade: educmindClassGrade(name), year: (v.year || '').trim() || null };
 }
 DB_ACT.createClass = (form) => dbRun(form, async (v) => {
   const c = dbReadClassForm(v);
@@ -183,9 +187,8 @@ DB_ACT.editClass = async (el) => {
   const course = (DB.data.courses || {})[c.id] || null;
   dbOpenDialog({
     title: 'Sửa lớp ' + h(c.name), okLabel: 'Lưu thay đổi',
-    body: dbField('Tên lớp', 'db-ec-name', `<input id="db-ec-name" name="name" maxlength="100" value="${h(c.name)}" required>`)
-      + dbField('Môn học', 'db-ec-subject', `<input id="db-ec-subject" name="subject" maxlength="120" value="${h(course ? course.title : '')}" required>`)
-      + dbField('Khối', 'db-ec-grade', `<input id="db-ec-grade" name="grade" type="number" min="${EDUCMIND_GRADE_MIN}" max="${EDUCMIND_GRADE_MAX}" value="${h(c.grade == null ? '' : c.grade)}">`)
+    body: dbField('Tên lớp', 'db-ec-name', educmindClassPicker('db-ec-name', 'name', c.name, true))
+      + dbField('Môn học', 'db-ec-subject', educmindSubjectSelect('db-ec-subject', 'subject', course ? course.title : '', true))
       + dbField('Năm học', 'db-ec-year', `<input id="db-ec-year" name="year" maxlength="20" value="${h(c.school_year || '')}">`),
     onOk: async (v) => {
       const x = dbReadClassForm(v);
@@ -194,14 +197,17 @@ DB_ACT.editClass = async (el) => {
     },
   });
 };
-DB_ACT.archiveClass = (el) => {
+DB_ACT.deleteClass = (el) => {
   const c = DB.classes.find((x) => x.id === el.dataset.id);
   if (!c) return;
-  dbConfirm('Xóa lớp ' + h(c.name) + '?', 'Lớp sẽ biến mất khỏi danh sách của giáo viên và học sinh. Dữ liệu (bài học, bài nộp, điểm) vẫn được giữ trong cơ sở dữ liệu nhưng không mở lại được từ giao diện.', 'Xóa lớp', async () => {
-    const r = await dbCall(EducMindDB.archiveClass(c.id));
+  dbConfirm('Xóa vĩnh viễn lớp ' + h(c.name) + '?', 'Lớp cùng nội dung, học sinh và dữ liệu liên quan sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.', 'Xóa lớp vĩnh viễn', async () => {
+    const courses = await dbCall(EducMindDB.listCourses(c.id));
+    const resourceGroups = await Promise.all(courses.map((course) => dbCall(EducMindDB.listResources(course.id))));
+    await dbRemoveResourceFiles(resourceGroups.flat(), false);
+    const r = await dbCall(EducMindDB.deleteClass(c.id));
     if (!r.length) throw new Error('Không xóa được lớp này.');
     if (DB.classId === c.id) { DB.classId = ''; DB.course = null; }
-    toast('Đã xóa lớp ' + c.name + '.');
+    toast('Đã xóa vĩnh viễn lớp ' + c.name + '.');
   }, true);
 };
 DB_ACT.addStudent = (form) => dbRun(form, async (v) => {
@@ -323,10 +329,14 @@ DB_ACT.createStudentAccount = (el) => {
 };
 DB_ACT.removeMember = (el) => {
   const p = (DB.data.profiles || {})[el.dataset.id], c = dbClass();
-  dbConfirm('Gỡ học sinh khỏi lớp?', `${h(dbName(p))} sẽ không còn thấy nội dung của lớp ${h(c ? c.name : '')}. Bài đã nộp và điểm vẫn được giữ.`, 'Gỡ khỏi lớp', async () => {
+  dbConfirm('Gỡ học sinh khỏi lớp?', `${h(dbName(p))} sẽ bị gỡ khỏi lớp ${h(c ? c.name : '')}. Toàn bộ bài làm, điểm và tiến độ học tập riêng của lớp này sẽ bị xóa vĩnh viễn; tài khoản và dữ liệu ở các lớp khác không bị ảnh hưởng.`, 'Gỡ và xóa dữ liệu lớp', async () => {
     const r = await dbCall(EducMindDB.removeMember(DB.classId, el.dataset.id));
-    if (!r.length) throw new Error('Không gỡ được học sinh này.');
-    toast('Đã gỡ học sinh khỏi lớp.');
+    const result = Array.isArray(r) ? r[0] : null;
+    if (!result?.removed) throw new Error('Học sinh này không còn là thành viên của lớp.');
+    const unclassified = Number(result.unclassified_record_count) || 0;
+    toast(unclassified
+      ? `Đã gỡ học sinh khỏi lớp. Có ${unclassified} bản ghi lịch sử không xác định được lớp; các bản ghi này chưa bị xóa.`
+      : 'Đã gỡ học sinh và xóa dữ liệu học tập riêng của lớp.');
   }, true);
 };
 DB_ACT.joinClass = (form) => dbRun(form, async (v) => {

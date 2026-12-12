@@ -4,17 +4,25 @@
 /* Mọi tệp đã nạp xong: từ đây mới vẽ giao diện và khôi phục phiên đăng nhập Supabase (nếu có). */
 appReady=true;
 render();
+educmindStartSchoolCatalogSync();
+void educmindEnsureSchoolCatalog().catch(e=>console.warn('School catalog load:',e.message||e));
 restoreBackendSession().catch(e=>{console.error('Supabase session restore:',e);authErr='Không khôi phục được phiên Supabase.';render()});
 
 
-/* Đóng preview khi click ra ngoài khung resPreviewBox */
-document.addEventListener('click',(e)=>{
+function closeResourcePreview(){
   const box=document.getElementById('resPreviewBox');
   if(!box || !box.dataset.previewId)return;
-  if(box.contains(e.target))return;
   const oldUrl=box.dataset.previewUrl;
   if(oldUrl)URL.revokeObjectURL(oldUrl);
   box.innerHTML='';
   delete box.dataset.previewId;
   delete box.dataset.previewUrl;
+}
+document.addEventListener('click',(e)=>{
+  const box=document.getElementById('resPreviewBox');
+  if(!box || !box.dataset.previewId || box.contains(e.target))return;
+  closeResourcePreview();
+});
+document.addEventListener('keydown',(e)=>{
+  if(e.key==='Escape')closeResourcePreview();
 });

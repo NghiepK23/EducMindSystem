@@ -1,182 +1,158 @@
-# EducMind — Hệ thống quản lý dạy và học
+# EducMind
 
-EducMind là ứng dụng web quản lý lớp học, nội dung, bài tập, bài kiểm tra, tiến độ học tập và báo cáo.
-Dự án chạy hoàn toàn bằng HTML, CSS và JavaScript thuần; không có bước build hay package manager.
-Supabase cung cấp PostgreSQL, xác thực, REST/RPC, Realtime và Storage.
+EducMind là ứng dụng web hỗ trợ giáo viên tổ chức lớp học, xây dựng học liệu và bài tập, đồng thời
+giúp học sinh theo dõi tiến độ học tập. Quản trị viên quản lý tài khoản, lớp học và thông tin dùng
+chung của hệ thống.
 
-Giao diện hỗ trợ khối lớp **3 đến 12**. Giáo viên có thể quản lý chủ đề, bài học, mục tiêu, tài liệu,
-lớp học, bài tập, ngân hàng câu hỏi, bài kiểm tra và báo cáo. Học sinh có thể vào lớp, xem tài liệu,
-nộp bài, làm bài kiểm tra, luyện tập và theo dõi kết quả của mình.
+Ứng dụng là website tĩnh viết bằng HTML, CSS và JavaScript thuần; dữ liệu, xác thực và phân quyền
+được xử lý qua Supabase. Không có quy trình build frontend hoặc dữ liệu giả lập để chạy độc lập.
 
-## Công nghệ và thư viện
+## Chức năng
 
-- **Frontend:** HTML5, CSS3, JavaScript thuần.
-- **Backend:** Supabase (PostgreSQL, Auth, REST/RPC, Storage, Realtime).
-- **Supabase JavaScript:** ghim trong `js/vendor/supabase-js.min.js`.
-- **Excel/CSV:** SheetJS tải từ CDN khi cần đọc tệp; trang có bộ đọc .xlsx/.xls/.csv dự phòng
-  bằng mã JavaScript để giảm phụ thuộc mạng.
-- **Word:** Mammoth tải từ CDN để đọc .docx; trang cũng có bộ đọc/suy ra nội dung Office dự phòng
-  cho một số trường hợp.
-- **Xuất báo cáo:** mã trong ứng dụng tự tạo tệp Excel OOXML và Word/HTML để tải xuống; không cần
-  thư viện build.
-- **Không có** `package.json`, React/Vue/Angular, lệnh build hoặc thư mục build.
+### Giáo viên
 
-Do thư viện Excel và Word được nạp từ CDN trong `index.html`, khi tải trang ngoài mạng, phần đọc
-Excel/Word có thể cần kết nối mạng. Tệp Supabase client thì được lưu trực tiếp trong repository.
+- Tạo và quản lý lớp, môn học, năm học, mã tham gia và danh sách học sinh; thêm học sinh bằng email,
+  nhập danh sách từ Excel hoặc tạo tài khoản học sinh.
+- Tổ chức nội dung theo **Chủ đề → Bài học → Mục tiêu**, đính kèm tài liệu và xuất bản bài học.
+- Tạo bài tập từ ngân hàng câu hỏi hoặc nhập câu hỏi từ tệp; thiết lập hạn nộp, lượt làm và ngưỡng mở
+  bài học tiếp theo; xem bài nộp và đánh giá câu trả lời ngắn.
+- Theo dõi lịch, kết quả, mức nắm vững, lỗ hổng kiến thức, gợi ý học tập và báo cáo tiến bộ của lớp.
+- Chia sẻ chọn lọc thư mục học tập, bài tập hoặc câu hỏi với các lớp khác do mình phụ trách.
+- Xuất báo cáo và dữ liệu sang Excel hoặc Word; nhận thông báo và gửi góp ý/báo lỗi cho quản trị viên.
 
-## Chạy website
+### Học sinh
 
-Trang là ứng dụng tĩnh. Dùng một máy chủ tệp bất kỳ để nạp các tệp JavaScript theo thứ tự trong
-`index.html`, ví dụ:
+- Tham gia lớp bằng mã do giáo viên cung cấp; xem bài học đã xuất bản và tài liệu của lớp.
+- Làm bài tập và xem trạng thái, kết quả, nhận xét của giáo viên.
+- Theo dõi mức nắm vững, lỗ hổng, gợi ý học tập, lịch và việc cần làm; luyện tập theo câu hỏi gợi ý
+  trong giao diện Đấu trường tri thức.
+
+### Quản trị viên
+
+- Xem tổng quan hệ thống; quản lý tài khoản, lớp học và danh mục khối, lớp, môn học.
+- Mời tài khoản, khóa/mở khóa hoặc xóa tài khoản; chuyển lớp khi xử lý tài khoản giáo viên.
+- Khóa/mở khóa, chuyển hoặc xóa lớp; xem nhật ký quản trị.
+- Gửi thông báo cho mọi người, theo vai trò hoặc các tài khoản được chọn; tiếp nhận và xử lý góp ý,
+  báo lỗi từ giáo viên và học sinh.
+
+## Kết quả học tập
+
+Ngân hàng câu hỏi hỗ trợ sáu dạng: một lựa chọn, nhiều lựa chọn, đúng/sai, điền khuyết, ghép đôi và
+trả lời ngắn. Năm dạng đầu được chấm tự động; câu trả lời ngắn do giáo viên đánh giá. Câu chưa được
+đánh giá không tính vào tổng số câu đã đánh giá.
+
+Mức nắm vững, lỗ hổng và gợi ý luyện tập được suy ra từ kết quả gắn với mục tiêu học tập. Giáo viên
+có thể cấu hình các ngưỡng học tập theo lớp; tùy chọn học bài tuần tự sử dụng kết quả bài tập để
+kiểm soát việc mở bài kế tiếp. Các chỉ số và báo cáo trong EducMind phục vụ hỗ trợ tiến độ học tập,
+không thay thế điểm xếp loại học vụ.
+
+## Công nghệ
+
+- **Giao diện:** HTML5, CSS3 và JavaScript thuần; thứ tự nạp stylesheet và script được khai báo
+  trong [index.html](./index.html).
+- **Backend:** Supabase Database (PostgreSQL), Auth, RPC, Edge Functions, Storage và Realtime.
+- **Thư viện trình duyệt:** Supabase JavaScript client được lưu tại `js/vendor/`; SheetJS và Mammoth
+  được nạp từ CDN để đọc Excel/Word. Ứng dụng có bộ đọc dự phòng cho một số định dạng khi thư viện
+  bên ngoài không tải được.
+- **Nhập/xuất:** hỗ trợ nhập câu hỏi và dữ liệu từ Excel/CSV/Word; xuất báo cáo và bảng dữ liệu
+  Excel/Word.
+
+## Chạy cục bộ
+
+Cần Python 3 (hoặc một máy chủ tệp tĩnh khác) và kết nối Internet để dùng Supabase cùng các thư viện
+đọc Excel/Word từ CDN.
 
 ```bash
 python3 -m http.server 5500
-# hoặc
-npx serve -l 5500
 ```
 
-Sau đó mở `http://localhost:5500/`. Có thể dùng Live Server trong VS Code bằng cách mở
-`index.html` và chạy **Open with Live Server**.
+Mở [http://localhost:5500](http://localhost:5500). Không cần `npm install` hay lệnh build. Nếu chạy
+ngoại tuyến, một số chức năng nhập Excel/Word có thể bị giới hạn.
 
-Để đổi sang cổng hoặc tên miền khác, phải cập nhật URL website trong Supabase Auth.
-Repository hiện không khai báo `site_url`/redirect trong `supabase/config.toml`; cấu hình Auth
-được lưu trong dự án Supabase đang kết nối.
+## Cấu hình và triển khai Supabase
 
-## Kết nối Supabase
+1. Tạo dự án Supabase. Trong [js/03-supabase.js](./js/03-supabase.js), cấu hình `SUPABASE_URL` và
+   `SUPABASE_PUBLISHABLE_KEY` theo dự án. Trình duyệt chỉ được dùng publishable key.
+2. Cài đặt Supabase CLI, đăng nhập và liên kết repository với dự án cần triển khai:
 
-Cấu hình Supabase hiện tại nằm trong `js/03-supabase.js`:
+   ```bash
+   supabase login
+   supabase link --project-ref <project-ref>
+   ```
 
-```javascript
-const SUPABASE_URL = 'https://jzjaxxhvhfzjkinbbuxf.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'khóa publishable công khai';
-```
-
-Chỉ dùng publishable key trong trình duyệt. Không đặt service role key, App Password hoặc khóa bí mật
-của nhà cung cấp AI trong mã frontend.
-
-Để triển khai dự án mới:
-
-1. Tạo một dự án Supabase.
-2. Chạy lần lượt toàn bộ migration trong `supabase/migrations/` theo thứ tự thời gian trong tên tệp.
-   Có thể dùng Supabase SQL Editor hoặc CLI:
+3. Áp dụng các migration theo thứ tự tên tệp:
 
    ```bash
    supabase db push
    ```
 
-3. Sửa `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` trong `js/03-supabase.js`.
-4. Trong Supabase Authentication, cấu hình URL website và redirect của môi trường chạy ứng dụng.
-5. Cho phép/giữ hai Storage bucket do migration tạo:
-   - `educmind-resources`: tài liệu bài học.
-   - `educmind-submissions`: tệp bài nộp.
+   Migration nằm trong `supabase/migrations/`; các bucket Storage và policy liên quan được tạo/cấu
+   hình bởi migration. Không chạy một migration đơn lẻ trên cơ sở dữ liệu mới.
+4. Triển khai Edge Function dùng cho các thao tác quản trị và mời tài khoản:
 
-`supabase/config.toml` hiện chỉ chứa `project_id = "educmind"`; nó không chứa cấu hình Auth URL,
-SMTP, AI key hoặc khóa bí mật.
+   ```bash
+   supabase functions deploy admin-actions
+   ```
 
-## Cấu trúc mã nguồn
+   Đặt `APP_SITE_URL` thành URL gốc của website để liên kết trong email mời chuyển người dùng về
+   đúng nơi:
+
+   ```bash
+   supabase secrets set APP_SITE_URL=https://ten-mien-cua-ban
+   ```
+
+5. Trong Supabase **Authentication → URL Configuration**, khai báo Site URL và các URL chuyển hướng
+   phù hợp với môi trường triển khai. Cấu hình SMTP và mẫu email Auth nếu muốn dùng email xác nhận,
+   khôi phục mật khẩu và thư mời.
+6. Chỉ tài khoản có vai trò `ADMIN` mới truy cập được khu vực quản trị. Danh mục khối/lớp/môn học
+   ban đầu và các giá trị của hệ thống được quản lý từ Supabase; quản trị viên có thể cập nhật danh
+   mục trong **Cài đặt → Quản lý danh mục**.
+
+`supabase/config.toml` chứa cấu hình cơ bản cho Supabase CLI, không chứa thông tin xác thực của dự
+án. Cấu hình kết nối frontend hiện được khai báo trong JavaScript; không đưa service-role key,
+SMTP password hoặc bí mật phía máy chủ vào mã trình duyệt hay repository. Edge Function dùng các
+biến môi trường Supabase phía máy chủ.
+
+> **Nâng cấp từ phiên bản cũ:** nếu Storage còn tệp bài nộp trong bucket `educmind-submissions`,
+> hãy xử lý các tệp này qua Supabase Storage API hoặc Dashboard trước khi áp dụng migration loại bỏ
+> chức năng bài nộp tệp. Không xóa trực tiếp dữ liệu trong `storage.objects` bằng SQL.
+
+## Cấu trúc dự án
 
 ```text
-index.html                         Điểm vào và thứ tự nạp CSS/JavaScript
-css/
-  01-base.css … 14-educmind-system.css
+index.html
+assets/                         Hình ảnh và âm thanh giao diện
+css/                            Giao diện, bố cục và các màn hình
 js/
-  00-grade-config.js               Dải khối lớp 3–12
-  02-state.js … 74-data-exchange.js Mã giao diện, dữ liệu cục bộ, nhập/xuất và tích hợp
-  db/                              Adapter và trang dữ liệu Supabase
-  76-main.js                       Khởi tạo ứng dụng
-  vendor/supabase-js.min.js        Supabase client ghim trong repo
+  00-grade-config.js            Danh mục lớp/môn học phía giao diện
+  02-state.js                   Trạng thái ứng dụng
+  03-supabase.js                Kết nối Supabase và các lời gọi dữ liệu
+  04-icons.js, 05-helpers.js, 06-shell.js, 08-theme.js
+  09-render.js, 11-dialogs.js    Thành phần giao diện và điều hướng
+  30/31/32/33/37/46              Xác thực, đăng nhập, avatar và bộ đọc tệp
+  db/
+    01–06, 09–17                 Màn hình lớp, học liệu, bài tập, báo cáo, quản trị
+  76-main.js                    Điểm khởi chạy; được nạp sau các module khác
+  vendor/supabase-js.min.js      Supabase client được lưu trong repository
 supabase/
-  migrations/                      Migration SQL nguồn cho cơ sở dữ liệu
-  config.toml                      Cấu hình Supabase CLI cơ bản
-assets/
-  student-characters.png           Hình nhân vật dùng trong giao diện
+  config.toml                    Cấu hình Supabase CLI
+  functions/admin-actions/       Edge Function cho thao tác quản trị
+  migrations/                    Lịch sử thay đổi schema, RPC, RLS và Storage
 ```
 
-Các tệp JavaScript được nạp theo số thứ tự, nhưng có một số ngoại lệ được cố ý đặt trước/sau để
-bọc hoặc khởi tạo trạng thái. `index.html` là nguồn chuẩn cho thứ tự nạp thực tế.
-Các màn hình nằm trong `js/db/` nạp sau phần giao diện dùng chung và trước `js/76-main.js`.
+`index.html` là nguồn chuẩn cho thứ tự nạp mã. Các module trong `js/db/` được nạp trước
+`js/76-main.js`; khi thêm hoặc đổi thứ tự module, cần cập nhật entry point này.
 
-Thay đổi dải khối lớp tại `js/00-grade-config.js`. Nếu thay giới hạn trong mã, phải tạo migration
-mới để cập nhật ràng buộc cơ sở dữ liệu; không chỉnh migration đã triển khai.
+## Dữ liệu và bảo mật
 
-## Tài khoản và phân quyền
-
-- Hệ thống dùng tài khoản Supabase Auth thật, xác nhận email và vai trò **TEACHER** hoặc **STUDENT**.
-- Khi tạo tài khoản giáo viên, hệ thống có thể yêu cầu nhập hoặc bổ sung tên lớp và môn học.
-- Giáo viên nhận/nhập mã lớp để quản lý học sinh.
-- Học sinh có thể đăng ký bằng email, xác nhận tài khoản rồi vào lớp bằng mã lớp.
-- Giáo viên cũng có thể tạo trực tiếp tài khoản học sinh trong trang lớp và đặt mật khẩu ban đầu.
-- RLS và các RPC trong migration kiểm tra quyền cho thao tác trên cơ sở dữ liệu.
-- Hồ sơ, lớp, thành viên, chủ đề, bài học, bài nộp, câu hỏi, điểm và thông báo được lưu trên
-  Supabase thay vì lưu làm dữ liệu chính trong trình duyệt.
-
-## Tính năng hiện có
-
-### Giáo viên
-
-- Tạo và quản lý lớp; đổi tên, khối, năm học và môn học; tạo lại hoặc thu hồi mã lớp.
-- Thêm học sinh bằng email/mã lớp hoặc tạo tài khoản học sinh trực tiếp.
-- Tạo khóa học, chủ đề, bài học, mục tiêu học tập.
-- Tải tài liệu bài học lên Storage và thêm liên kết; hỗ trợ xem trước nội dung đa phương tiện,
-  tài liệu PDF/ảnh/Office và mã nguồn theo khả năng của trình duyệt.
-- Tạo bài tập theo tệp/văn bản hoặc bài tập câu hỏi.
-- Cấu hình rubric, chấm theo từng tiêu chí, cho phép nộp lại và cấp thêm lượt làm.
-- Quản lý ngân hàng câu hỏi gồm **7 dạng**:
-  một lựa chọn, nhiều lựa chọn, đúng/sai, điền khuyết, ghép đôi, trả lời ngắn và tự luận.
-- Nhập câu hỏi/học sinh/mục tiêu từ Excel, CSV hoặc DOCX; xuất dữ liệu Excel/Word.
-- Tạo bài kiểm tra, gắn câu hỏi, đặt cửa sổ mở/đóng, thời gian làm bài và số lượt.
-- Chấm tự động một phần cho câu khách quan, chấm tay/chấp nhận kết quả đề xuất cho câu mở.
-- Cấu hình mở bài tuần tự trong khóa học; theo dõi lịch, hạn nộp và việc cần làm.
-- Xem tiến độ từng học sinh, mức nắm vững, lỗ hổng kiến thức và gợi ý luyện tập.
-- Xuất báo cáo Excel/Word và bản in báo cáo.
-- Xóa mềm chủ đề/bài học/bài tập/câu hỏi, xem thùng rác, khôi phục hoặc xóa vĩnh viễn theo
-  migration xử lý phụ thuộc.
-- Nhận thông báo; Realtime có cơ chế fallback polling.
-
-### Học sinh
-
-- Đăng ký vào lớp bằng mã; xem khóa học, chủ đề, bài học, mục tiêu và tài liệu đã xuất bản.
-- Nộp/nộp lại bài tập bằng văn bản hoặc tệp; xem điểm, nhận xét và rubric.
-- Làm bài kiểm tra có đồng hồ, tự lưu và tự nộp khi hết thời gian.
-- Xem tiến độ, mức nắm vững, lỗ hổng kiến thức, gợi ý luyện tập và báo cáo cá nhân.
-- Nhận thông báo; dữ liệu và trạng thái lượt làm được đồng bộ qua Supabase.
-
-## Chấm bài và trợ năng học tập
-
-Ứng dụng có luồng “đề xuất chấm” trong giao diện giáo viên:
-
-- Câu khách quan có thể được chấm tự động.
-- Câu tự luận/trả lời ngắn được ước lượng bằng so khớp từ khóa và độ dài nội dung trong mã
-  frontend; kết quả này là đề xuất, không phải quyết định cuối cùng.
-- Giáo viên xem lại, sửa điểm/nhận xét rồi xác nhận. Điểm chính thức được ghi sau khi xác nhận.
-- Dự án không còn màn hình tạo câu hỏi bằng AI/Gemini; các migration mới đã vô hiệu hóa các RPC,
-  bảng và thông tin khóa AI phục vụ sinh câu hỏi.
-- Các thuật toán phân tích mức nắm vững, lỗ hổng và gợi ý luyện tập chạy trong ứng dụng và được
-  bổ sung bằng dữ liệu/bằng chứng lưu trên Supabase.
-
-## Tính năng bảo mật của backend
-
-- Các thay đổi quan trọng đi qua Supabase RPC để kiểm tra quyền và ghi trong giao dịch.
-- Tạo lớp, vào lớp, tạo tài khoản học sinh, bắt đầu/nộp bài kiểm tra, cấp lượt làm và thùng rác
-  có RPC tương ứng.
-- Server time được dùng cho đồng hồ và hạn nộp.
-- RLS áp dụng cho bảng dữ liệu; dữ liệu do trigger/RPC quản lý không cho người dùng ghi trực tiếp.
-- Tệp tài liệu và bài nộp được lưu trong Storage với policy do migration cấu hình.
-
-## Gửi email xác nhận bằng Gmail
-
-Supabase Auth vẫn tạo tài khoản, phát hành và kiểm tra mã OTP. Gmail chỉ là SMTP gửi thư.
-Không gửi mật khẩu qua email hoặc lưu App Password trong frontend.
-
-1. Bật xác minh 2 bước của Gmail và tạo App Password.
-2. Trong Supabase Dashboard mở **Authentication → SMTP Settings**, bật custom SMTP:
-   - Host: `smtp.gmail.com`
-   - Port: `587`
-   - Username: địa chỉ Gmail đầy đủ
-   - Password: App Password
-   - Sender email: chính Gmail đã xác thực
-   - Sender name: `EducMind`
-3. Trong **Authentication → Email Templates**, đặt template xác nhận đăng ký và đặt lại mật khẩu
-   sử dụng `{{ .Token }}` để hiển thị mã OTP.
-4. Giữ bật xác nhận email và kiểm tra rate limit của Supabase/Gmail.
-5. Không lưu App Password trong repository, `supabase/config.toml` hoặc JavaScript trình duyệt.
+- Hồ sơ, lớp, thành viên, nội dung, câu hỏi, bài tập, bài nộp, kết quả, thông báo và trạng thái quản
+  trị được lưu trên Supabase. Một số tùy chọn giao diện và thông tin in báo cáo được lưu trong trình
+  duyệt.
+- Row Level Security (RLS), RPC và Edge Function kiểm tra quyền ở backend. Việc ẩn nút trên giao
+  diện không thay thế kiểm soát quyền ở cơ sở dữ liệu.
+- Các bucket tài liệu và tệp đính kèm là private; quyền truy cập được kiểm soát bằng policy và URL
+  ký hạn chế thời gian.
+- Không đưa service-role key, mật khẩu, App Password hoặc token riêng tư vào frontend. Publishable
+  key có thể được gửi tới trình duyệt; RLS phải được cấu hình đúng trước khi triển khai.
+- Dữ liệu đang mở được cập nhật bằng Supabase Realtime; ứng dụng dùng polling làm phương án dự phòng
+  khi Realtime không kết nối được.

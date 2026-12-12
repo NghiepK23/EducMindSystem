@@ -25,24 +25,33 @@ const DB_PAGES = {};   // khóa trang -> { title, sub, load(): Promise<data>, vi
 const DB_ACT = {};     // tên thao tác -> hàm (phần tử, sự kiện)
 
 const dbActive = () => !!(logged && sess && sess.backend && DB.me);
+const dbIsAdmin = () => !!DB.me && DB.me.role === 'ADMIN';
 const dbIsTeacher = () => !!DB.me && DB.me.role === 'TEACHER';
+const dbIsStudent = () => !!DB.me && DB.me.role === 'STUDENT';
+const DB_ADMIN_PAGES = new Set(['home', 'adminAccounts', 'adminNotifications', 'adminClasses', 'adminFeedback', 'adminLogs', 'settings']);
+const DB_ADMIN_ONLY_PAGES = new Set(['adminAccounts', 'adminNotifications', 'adminClasses', 'adminFeedback', 'adminLogs']);
 const dbClass = () => DB.classes.find((c) => c.id === DB.classId) || null;
+const dbIsAccountLocked = () => !!DB.me?.account_locked;
+const dbIsCurrentClassLocked = () => !!dbClass()?.admin_locked;
+const dbIsClassLockedSession = () => !dbIsAdmin() && dbIsCurrentClassLocked();
 const dbTeacherSetupRequired = () => {
-  if (!dbIsTeacher()) return false;
+  if (!dbIsTeacher() || dbIsAccountLocked()) return false;
+  if (dbIsCurrentClassLocked()) return false;
   const c = dbClass(), course = DB.course;
-  return !c || !String(c.name || '').trim() || !course || course.class_id !== c.id || !String(course.title || '').trim();
+  return !c || !educmindClassIsValid(c.name) || !course || course.class_id !== c.id || !educmindSubjectIsValid(course.title);
 };
 function dbResolveClassGrade(className, grade) {
-  if (grade != null && grade !== '') {
-    const value = Number(grade);
-    if (Number.isInteger(value) && value >= 1 && value <= 12) return value;
-    throw new Error('Khối là số nguyên từ 1 đến 12.');
+  const parsedGrade = educmindClassGrade(String(className || '').trim());
+  if (parsedGrade == null) throw new Error('Hãy chọn một mã lớp đang có trong danh mục.');
+  if (grade != null && grade !== '' && Number(grade) !== parsedGrade) {
+    throw new Error('Khối phải trùng với mã lớp đã chọn.');
   }
-  const match = String(className || '').trim().match(/^(1[0-2]|[1-9])[\s-]*[A-Za-z]{1,2}[\s-]*\d{1,2}$/);
-  if (!match) throw new Error('Không xác định được khối từ tên lớp. Hãy nhập khối lớp (1–12) để tạo khóa học.');
-  return Number(match[1]);
+  return parsedGrade;
 }
-const dbDefaultCourseTitle = (className, grade) => `Tin học ${dbResolveClassGrade(className, grade)}`;
+const dbDefaultCourseTitle = (className, grade) => {
+  dbResolveClassGrade(className, grade);
+  return 'Tin học';
+};
 
 /* ===== Hàm tiện ích ===== */
 /* Thoát ký tự HTML cho MỌI dữ liệu đưa vào giao diện (cả trong thuộc tính dùng nháy đơn lẫn nháy kép). */
@@ -273,11 +282,7 @@ const DB_ERRORS = [
   [/Invalid or expired class code/i, 'Mã lớp không đúng hoặc đã hết hạn.'],
   [/Only teachers can create a class/i, 'Chỉ tài khoản giáo viên mới tạo được lớp.'],
   [/Only students can join a class/i, 'Chỉ tài khoản học sinh mới vào lớp bằng mã.'],
-  [/Only students can take an assessment/i, 'Chỉ học sinh mới làm bài kiểm tra.'],
-  [/Assessment (closed|unavailable)/i, 'Bài kiểm tra hiện không mở.'],
-  [/Assessment time window has ended/i, 'Đã hết thời gian làm bài, câu trả lời này không được ghi nhận.'],
   [/Submitted attempt is locked/i, 'Lượt làm đã nộp, không sửa được nữa.'],
-  [/Assessment questions are locked after the first attempt/i, 'Đã có học sinh làm bài nên không đổi được danh sách câu hỏi và trọng số (chỉ đổi được thứ tự).'],
   [/Maximum attempts reached/i, 'Đã hết số lượt làm bài.'],
   [/Late submission is not allowed/i, 'Bài tập này không nhận bài nộp muộn.'],
   [/Submission status is not valid for current time/i, 'Trạng thái bài nộp không khớp với thời điểm hiện tại. Hãy tải lại trang rồi nộp lại.'],
@@ -292,13 +297,16 @@ const DB_ERRORS = [
   [/Learning objective must belong to the same course/i, 'Mục tiêu phải thuộc cùng lớp với nội dung này.'],
   [/Only an open knowledge gap can be dismissed/i, 'Chỉ bỏ qua được lỗ hổng đang mở.'],
   [/Students cannot (change|submit) (grades|grading)/i, 'Học sinh không được thay đổi điểm.'],
-  [/(Attempt|Assignment|Assessment|Class|Knowledge gap) not found/i, 'Không tìm thấy dữ liệu hoặc bạn không có quyền.'],
+  [/(Assignment|Class|Knowledge gap) not found/i, 'Không tìm thấy dữ liệu hoặc bạn không có quyền.'],
   [/Cannot coerce the result to a single JSON object/i, 'Không tìm thấy dữ liệu hoặc bạn không có quyền thực hiện thao tác này.'],
   [/row-level security|permission denied/i, 'Bạn không có quyền thực hiện thao tác này.'],
   [/violates foreign key constraint/i, 'Không xóa được vì dữ liệu này đang được dùng ở nơi khác (ví dụ đã có kết quả học tập).'],
+  [/course_topics_course_title_normalized_uq/i, 'Tên chủ đề này đã tồn tại trong lớp đang quản lý. Hãy chọn tên khác.'],
+  [/lessons_course_title_normalized_uq/i, 'Tên bài học này đã tồn tại trong lớp đang quản lý. Hãy chọn tên khác.'],
+  [/assignments_course_title_normalized_uq/i, 'Tên bài tập này đã tồn tại trong lớp đang quản lý. Hãy chọn tên khác.'],
   [/duplicate key value/i, 'Dữ liệu này đã tồn tại.'],
+  [/Choose a subject from the supported list/i, 'Hãy chọn Môn học trong danh sách.'],
   [/assignments_check|late_close_at/i, 'Hạn nộp muộn phải sau hạn nộp.'],
-  [/assessments_check|close_at/i, 'Thời điểm đóng phải sau thời điểm mở.'],
   [/violates check constraint/i, 'Dữ liệu chưa hợp lệ. Hãy kiểm tra lại các ô đã nhập.'],
   [/Failed to fetch|NetworkError|Load failed/i, 'Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.'],
   [/JWT expired|invalid JWT/i, 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.'],
@@ -308,11 +316,53 @@ function dbErrText(e) {
   const hit = DB_ERRORS.find(([re]) => re.test(raw));
   return hit ? hit[1] : raw;
 }
+function dbHasDuplicateTitle(items, title, exceptId = '') {
+  const key = String(title || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return !!key && (items || []).some((item) => item.id !== exceptId
+    && String(item.title || '').trim().replace(/\s+/g, ' ').toLowerCase() === key);
+}
+function dbEnsureUniqueTitle(items, title, type, exceptId = '') {
+  if (dbHasDuplicateTitle(items, title, exceptId)) {
+    throw new Error(`Tên ${type} này đã tồn tại trong lớp đang quản lý. Hãy chọn tên khác.`);
+  }
+}
 /* Chờ một lệnh của EducMindDB; có lỗi thì ném ra để thao tác dừng lại và hiện thông báo. */
 async function dbCall(promise) {
   const { data, error } = await promise;
   if (error) { const err = new Error(dbErrText(error)); err.raw = error; throw err; }
   return data;
+}
+const DB_LEARNING_DEFAULTS = Object.freeze({
+  lesson_unlock_mastery_threshold: 0.8,
+  gap_open_threshold: 0.4,
+  gap_close_threshold: 0.5,
+  mastery_need_threshold: 0.4,
+  mastery_good_threshold: 0.7,
+  recommendation_review_threshold: 0.4,
+  recommendation_advanced_threshold: 0.7,
+  practice_review_question_count: 8,
+  practice_targeted_question_count: 10,
+  practice_advanced_question_count: 12,
+});
+async function dbCourseLearningSettings(courseId) {
+  try {
+    const settings = await dbCall(EducMindDB.getCourseLearningSettings(courseId));
+    if (DB.course && DB.course.id === courseId) Object.assign(DB.course, settings);
+    return { ...settings, schemaMissing: false };
+  } catch (e) {
+    const raw = String(e.raw && e.raw.message || e.message || '');
+    const settingColumnMissing = /(?:lesson_unlock_mastery_threshold|gap_open_threshold|gap_close_threshold|mastery_need_threshold|mastery_good_threshold|recommendation_review_threshold|recommendation_advanced_threshold|practice_review_question_count|practice_targeted_question_count|practice_advanced_question_count)/.test(raw)
+      && /(?:does not exist|schema cache|column)/i.test(raw);
+    if (!settingColumnMissing) throw e;
+    console.warn('Cài đặt học tập chưa khả dụng; cần áp dụng các migration cài đặt học tập mới nhất.', e.raw || e);
+    const defaults = {
+      ...DB_LEARNING_DEFAULTS,
+      sequential_unlock: !!(DB.course && DB.course.sequential_unlock),
+      schemaMissing: true,
+    };
+    if (DB.course && DB.course.id === courseId) Object.assign(DB.course, defaults);
+    return defaults;
+  }
 }
 /* Truy vấn theo danh sách mã (in.(...)): chia nhỏ để địa chỉ yêu cầu không quá dài; danh sách rỗng thì không gọi máy chủ. */
 async function dbCallIn(fn, ids, size = 60) {
@@ -326,9 +376,91 @@ async function dbCallIn(fn, ids, size = 60) {
 const dbEmpty = (text) => `<div class="empty db-empty">${text}</div>`;
 const dbPill = (text, tone) => `<span class="pill ${tone || 'plain'}">${text}</span>`;
 const dbStatusPill = (status) => (status === 'PUBLISHED' ? dbPill(ic('check', 14) + 'Đã xuất bản', 'good') : dbPill('Bản nháp', 'plain'));
+const dbSearchKey = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLocaleLowerCase('vi');
+function dbInfo(text, label = 'Thông tin', className = '', allowHtml = false) {
+  return `<details class="db-info${className ? ' ' + className : ''}">
+    <summary aria-label="${h(label)}" title="${h(label)}">${ic('info', 18)}</summary>
+    <div class="db-info-popover" role="note">${allowHtml ? text : h(text)}</div>
+  </details>`;
+}
+function dbPositionFixedInfoPopover(details) {
+  if (!details.open) return;
+  const popover = details.querySelector(':scope > .db-info-popover');
+  const summary = details.querySelector(':scope > summary');
+  if (!popover || !summary) return;
+  requestAnimationFrame(() => {
+    if (!details.open) return;
+    const margin = 16;
+    const summaryRect = summary.getBoundingClientRect();
+    if (summaryRect.bottom < 0 || summaryRect.top > window.innerHeight) {
+      details.open = false;
+      return;
+    }
+    const popoverRect = popover.getBoundingClientRect();
+    const width = popoverRect.width;
+    const naturalHeight = popoverRect.height;
+    const left = Math.max(margin, Math.min(window.innerWidth - width - margin, summaryRect.right - width));
+    const spaceBelow = window.innerHeight - summaryRect.bottom - margin - 8;
+    const spaceAbove = summaryRect.top - margin - 8;
+    let top;
+    if (spaceBelow >= 180 || spaceBelow >= spaceAbove) {
+      top = summaryRect.bottom + 8;
+      popover.style.maxHeight = `${Math.max(120, spaceBelow)}px`;
+    } else {
+      popover.style.maxHeight = `${Math.max(120, spaceAbove)}px`;
+      top = Math.max(margin, summaryRect.top - Math.min(naturalHeight, spaceAbove) - 8);
+    }
+    popover.style.position = 'fixed';
+    popover.style.left = `${left}px`;
+    popover.style.top = `${top}px`;
+    popover.style.right = 'auto';
+    popover.style.bottom = 'auto';
+  });
+}
+document.addEventListener('toggle', (event) => {
+  const details = event.target;
+  if (!(details instanceof HTMLDetailsElement) || !details.classList.contains('db-info')) return;
+  if (details.open) dbPositionFixedInfoPopover(details);
+  else {
+    const popover = details.querySelector(':scope > .db-info-popover');
+    popover?.removeAttribute('style');
+  }
+}, true);
+window.addEventListener('resize', () => {
+  document.querySelectorAll('details.db-info[open]')
+    .forEach(dbPositionFixedInfoPopover);
+});
+document.addEventListener('scroll', () => {
+  document.querySelectorAll('details.db-info[open]')
+    .forEach(dbPositionFixedInfoPopover);
+}, true);
+document.addEventListener('click', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const clickedInfo = event.target.closest('.db-info');
+  const clickedSummary = event.target.closest('.db-info > summary');
+  const clickedTransientDetails = event.target.closest('.db-info, .db-topic-create, .db-assignment-actions');
+  document.querySelectorAll('details.db-info[open], details.db-topic-create[open], details.db-assignment-actions[open]').forEach((details) => {
+    if (details !== clickedTransientDetails || (details === clickedInfo && !clickedSummary)) details.open = false;
+  });
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  document.querySelectorAll('details.db-info[open], details.db-topic-create[open], details.db-assignment-actions[open]').forEach((details) => { details.open = false; });
+});
 /* Nút thao tác: act là tên trong DB_ACT, data là các thuộc tính data-* kèm theo. */
 function dbBtn(label, act, data, cls) {
   const d = Object.entries(data || {}).map(([k, v]) => ` data-${k}="${h(v)}"`).join('');
+  const text = String(label).replace(/<[^>]*>/g, '').trim();
+  const lower = text.toLocaleLowerCase('vi');
+  const icon = /^(sửa|chỉnh sửa)(?:\s|$)/.test(lower) ? 'edit'
+    : /^(xóa|xoá|delete)(?:\s|$)/.test(lower) ? 'trash'
+      : /^(gỡ xuất bản|hủy xuất bản|huỷ xuất bản)(?:\s|$)/.test(lower) ? 'eyeOff'
+        : lower === 'xuất bản' ? 'check'
+          : lower === 'xem trước' ? 'eye'
+            : lower === 'tải xuống' ? 'download'
+              : /^(thêm|tạo|bổ sung)(?:\s|$)/.test(lower) ? 'plus'
+                : /tải.*lên/.test(lower) ? 'upload' : '';
+  if (icon) return `<button type="button" class="btn ${cls || ''} icon-only" data-iconified="1" data-act="${act}"${d} aria-label="${h(text)}" title="${h(text)}">${ic(icon, 18)}<span class="sr">${h(text)}</span></button>`;
   return `<button type="button" class="btn ${cls || ''}" data-act="${act}"${d}>${label}</button>`;
 }
 function dbField(label, id, control, hint) {
@@ -338,7 +470,7 @@ const dbFormError = () => `<div class="notice db-form-error" role="alert" hidden
 function dbTable(heads, rows, caption) {
   return `<div class="tablewrap"><table>${caption ? `<caption class="sr">${caption}</caption>` : ''}<thead><tr>${heads.map((x) => `<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
-/* Mức nắm vững theo ba bậc của hệ thống: dưới 40% Cần ôn, 40–69% Đang tiến bộ, từ 70% Vững. */
+/* Phân loại mức nắm vững theo các ngưỡng đang cấu hình cho khóa học. */
 function dbMasteryPill(score) {
   if (score == null) return dbPill('Chưa có dữ liệu', 'plain');
   const v = Number(score);
@@ -346,12 +478,137 @@ function dbMasteryPill(score) {
 }
 
 /* ===== Điều hướng và nạp dữ liệu ===== */
+function dbRouteFromHash(hash = location.hash) {
+  const value = hash.replace(/^#\/?/, '');
+  if (!value) return null;
+  const [page, query = ''] = value.split('?', 2);
+  if (!DB_PAGES[page]) return null;
+  return { page, arg: Object.fromEntries(new URLSearchParams(query)) };
+}
+function dbRouteHash(page, arg) {
+  const params = new URLSearchParams();
+  Object.entries(arg || {}).forEach(([key, value]) => {
+    if (['string', 'number', 'boolean'].includes(typeof value)) params.set(key, String(value));
+  });
+  return `#/${page}${params.size ? `?${params}` : ''}`;
+}
+function dbReplaceRouteLocation() {
+  const hash = dbRouteHash(DB.page, DB.arg);
+  if (location.hash !== hash) {
+    history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`);
+  }
+}
+function dbUiStateKey() {
+  const arg = { ...DB.arg };
+  delete arg.tab;
+  delete arg.detailTab;
+  return `educmind.db.ui.v1:${DB.me?.id || 'anonymous'}:${DB.classId || 'none'}:${dbRouteHash(DB.page, arg)}`;
+}
+function dbUiStateRead() {
+  try {
+    const state = JSON.parse(sessionStorage.getItem(dbUiStateKey()) || '{}');
+    return state && typeof state === 'object' ? state : {};
+  } catch (_) {
+    return {};
+  }
+}
+function dbUiStateWrite(section, key, value) {
+  const state = dbUiStateRead();
+  if (!state[section] || typeof state[section] !== 'object') state[section] = {};
+  state[section][key] = value;
+  try { sessionStorage.setItem(dbUiStateKey(), JSON.stringify(state)); } catch (_) {}
+}
+function dbUiTab(action, fallback, preferFallback = false) {
+  if (preferFallback && typeof fallback === 'string') return fallback;
+  const value = dbUiStateRead().tabs?.[action];
+  return typeof value === 'string' ? value : fallback;
+}
+function dbUiDetailsBaseKey(details) {
+  const classes = [...details.classList].sort().join('.');
+  const identity = details.id
+    ? `id:${details.id}`
+    : details.dataset.id
+      ? `data-id:${details.dataset.id}`
+      : details.dataset.lesson
+        ? `data-lesson:${details.dataset.lesson}`
+        : details.querySelector(':scope > summary')?.textContent.replace(/\s+/g, ' ').trim() || '';
+  return `${classes}|${identity}`;
+}
+function dbUiDetailsKey(details) {
+  const base = dbUiDetailsBaseKey(details);
+  const peers = [...app.querySelectorAll('details')].filter((item) => dbUiDetailsBaseKey(item) === base);
+  return `${base}|${peers.indexOf(details)}`;
+}
+function dbRestoreUiDetails() {
+  const details = dbUiStateRead().details;
+  if (!details || typeof details !== 'object') return;
+  app.querySelectorAll('details').forEach((item) => {
+    const key = dbUiDetailsKey(item);
+    if (Object.prototype.hasOwnProperty.call(details, key)) item.open = !!details[key];
+  });
+}
+function dbPersistUiStateSnapshot() {
+  if (!dbActive()) return;
+  const state = dbUiStateRead();
+  state.details = {};
+  app.querySelectorAll('details').forEach((item) => {
+    state.details[dbUiDetailsKey(item)] = item.open;
+  });
+  state.tabs = {};
+  app.querySelectorAll('[role="tablist"] [role="tab"][aria-selected="true"][data-act][data-tab]').forEach((tab) => {
+    state.tabs[tab.dataset.act] = tab.dataset.tab;
+  });
+  try { sessionStorage.setItem(dbUiStateKey(), JSON.stringify(state)); } catch (_) {}
+}
+document.addEventListener('toggle', (ev) => {
+  const details = ev.target;
+  if (!dbActive() || !(details instanceof HTMLDetailsElement) || !app.contains(details)) return;
+  dbUiStateWrite('details', dbUiDetailsKey(details), details.open);
+}, true);
+let dbScrollPosition = null;
+function dbCaptureScroll() {
+  if (!dbActive()) return;
+  dbScrollPosition = { route: dbRouteHash(DB.page, DB.arg), x: window.scrollX, y: window.scrollY };
+}
+function dbPersistScroll() {
+  dbCaptureScroll();
+  if (!dbScrollPosition) return;
+  try {
+    sessionStorage.setItem('educmind.db.scroll.' + dbScrollPosition.route, JSON.stringify({
+      x: dbScrollPosition.x,
+      y: dbScrollPosition.y,
+    }));
+  } catch (_) {}
+}
+function dbRestoreScroll() {
+  let position = null;
+  try {
+    position = JSON.parse(sessionStorage.getItem('educmind.db.scroll.' + dbRouteHash(DB.page, DB.arg)) || 'null');
+  } catch (_) {}
+  if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return;
+  requestAnimationFrame(() => window.scrollTo(position.x, position.y));
+}
+window.addEventListener('scroll', dbCaptureScroll, { passive: true });
+window.addEventListener('pagehide', () => {
+  dbPersistScroll();
+  dbPersistUiStateSnapshot();
+});
 async function dbLoad() {
   const my = ++DB.seq, P = DB_PAGES[DB.page];
   DB.loading = true; DB.loadError = '';
+  if (dbIsAccountLocked()) {
+    DB.loading = false;
+    DB.data = {};
+    return true;
+  }
+  if (dbIsClassLockedSession()) {
+    DB.loading = false;
+    DB.data = {};
+    return true;
+  }
   try {
     const d = P && P.load ? await P.load() : {};
-    if (my !== DB.seq) return false;
+    if (my !== DB.seq || dbIsAccountLocked()) return false;
     DB.data = d || {};
   } catch (e) {
     if (my !== DB.seq) return false;
@@ -362,20 +619,65 @@ async function dbLoad() {
   return true;
 }
 /* Mở một trang: vẽ ngay khung "đang tải", nạp dữ liệu, rồi vẽ lại. */
-async function dbGo(page, arg) {
+async function dbGo(page, arg, updateLocation = true) {
+  if (dbIsAccountLocked()) { render(); return; }
+  dbPersistScroll();
+  if (dbIsClassLockedSession() && page !== 'classes') {
+    if (typeof dbAssignmentGameActive === 'function' && dbAssignmentGameActive()) {
+      if (typeof dbDiscardActiveGame === 'function') dbDiscardActiveGame();
+      toast('Lớp học đã bị khóa. Lượt chơi chưa nộp đã kết thúc và không được lưu.');
+    }
+    page = 'classes';
+    arg = {};
+  }
+  if (dbIsAdmin() && !DB_ADMIN_PAGES.has(page)) {
+    toast('Trang này không dành cho quản trị viên.');
+    page = 'home'; arg = {};
+  }
+  if (!dbIsAdmin() && DB_ADMIN_ONLY_PAGES.has(page)) {
+    toast('Trang này chỉ dành cho quản trị viên. Hãy kiểm tra vai trò tài khoản trong hồ sơ.');
+    page = 'home'; arg = {};
+  }
   if (dbIsTeacher() && page === 'games') {
     toast('Trò chơi chỉ dành cho học sinh. Giáo viên có thể xem trước câu hỏi trong trang Bài tập.');
     page = 'assignments'; arg = {};
   }
   if (!DB_PAGES[page]) page = 'home';
+  if (typeof dbAssignmentGameActive === 'function' && dbAssignmentGameActive()
+      && !dbIsClassLockedSession()
+      && (page !== DB.page || JSON.stringify(arg || {}) !== JSON.stringify(DB.arg || {}))) {
+    if (!updateLocation) {
+      window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}${dbRouteHash(DB.page, DB.arg)}`);
+    }
+    toast('Em đang trong lượt chơi chưa nộp. Hãy dùng nút “Rời đấu trường” trước khi chuyển trang.');
+    return false;
+  }
   const cur = DB_PAGES[DB.page];
   if (cur && cur.leave && page !== DB.page) cur.leave();
   DB.page = page; DB.arg = arg || {}; DB.data = null; DB.dialog = null; DB.resetForms = true;
+  if (updateLocation) {
+    const hash = dbRouteHash(DB.page, DB.arg);
+    if (location.hash !== hash) location.hash = hash;
+  }
   focusId = 'pageTitle';
   render();
   window.scrollTo(0, 0);
-  if (await dbLoad()) render();
+  if (await dbLoad()) {
+    render();
+    dbRestoreScroll();
+    if (page === 'lessons' && DB.arg.lessonId) {
+      const lesson = document.getElementById('db-lesson-' + DB.arg.lessonId);
+      if (lesson) lesson.scrollIntoView({ block: 'start' });
+    }
+  }
 }
+window.addEventListener('hashchange', () => {
+  if (!dbActive()) return;
+  const route = dbRouteFromHash();
+  const page = route ? route.page : 'home';
+  const arg = route ? route.arg : {};
+  if (page !== DB.page || JSON.stringify(arg) !== JSON.stringify(DB.arg)) dbGo(page, arg, false);
+});
 /* Nạp lại dữ liệu của trang đang mở (sau khi ghi thành công). */
 async function dbReload() {
   if (await dbLoad()) render();
@@ -385,17 +687,152 @@ async function dbLoadCourse() {
   DB.course = null;
   if (!DB.classId) return;
   const list = await dbCall(EducMindDB.listCourses(DB.classId));
+  if (dbIsAccountLocked()) return;
   DB.course = list[0] || null;
+  if (DB.course) await dbCourseLearningSettings(DB.course.id);
 }
 async function dbSetClass(id, page, arg) {
+  if (dbIsAccountLocked()) return;
+  if (id && !dbIsAdmin()) {
+    const status = await dbCall(EducMindDB.getClassLockStatus(id));
+    if (!status) throw new Error('Không tìm thấy lớp học hoặc bạn không có quyền truy cập.');
+    DB.classes = DB.classes.map((c) => c.id === id ? { ...c, admin_locked: !!status.admin_locked } : c);
+  }
   DB.classId = id || '';
   try { localStorage.setItem('educmind.db.class', DB.classId); } catch (_) {}
   DB.course = null;
-  try { await dbLoadCourse(); } catch (e) { console.error(e); }
-  await dbGo(page || DB.page, arg || {});
+  DB.notifs = [];
+  const locked = dbIsClassLockedSession();
+  if (!locked) {
+    try { await dbLoadCourse(); } catch (e) { console.error(e); }
+    await dbLoadNotifications();
+  } else {
+    dbPaintBell();
+  }
+  await dbGo(locked ? 'classes' : page || DB.page, locked ? {} : arg || {});
+}
+async function dbRefreshCurrentClassLock() {
+  if (!dbActive() || dbIsAdmin() || !DB.classId) return;
+  const classId = DB.classId;
+  try {
+    const status = await dbCall(EducMindDB.getClassLockStatus(classId));
+    if (!status || !dbActive() || DB.classId !== classId) return;
+    const current = DB.classes.find((c) => c.id === classId);
+    if (!current || !!current.admin_locked === !!status.admin_locked) return;
+    DB.classes = DB.classes.map((c) => c.id === classId ? { ...c, admin_locked: !!status.admin_locked } : c);
+    if (status.admin_locked) {
+      DB.notifs = [];
+      dbPaintBell();
+      await dbGo('classes');
+      return;
+    }
+    await dbLoadNotifications();
+    await dbGo('classes');
+  } catch (error) {
+    console.warn('Không kiểm tra được trạng thái khóa lớp:', error.message || error);
+  }
+}
+async function dbRefreshAccountLock() {
+  if (!dbActive() || !DB.me || DB_LIVE.accountLockChecking) return;
+  const userId = DB.me.id;
+  DB_LIVE.accountLockChecking = true;
+  try {
+    const profile = await dbCall(EducMindDB.getProfile(userId));
+    if (!dbActive() || DB.me.id !== userId) return;
+    if (!profile) {
+      logout();
+      return;
+    }
+    if (profile.account_locked) {
+      const needsLockScreen = !DB.me.account_locked || !app.querySelector('.db-account-lock-overlay');
+      DB.me = profile;
+      if (!needsLockScreen) return;
+      DB.seq++;
+      DB.loading = false;
+      DB.data = null;
+      DB.classes = [];
+      DB.classId = '';
+      DB.course = null;
+      DB.arg = {};
+      DB.dialog = null;
+      DB.notifs = [];
+      if (typeof dbDatetimeClose === 'function') dbDatetimeClose();
+      dbPaintBell();
+      render();
+      return;
+    }
+    const roleChanged = profile.role !== DB.me.role;
+    const profileChanged = profile.full_name !== DB.me.full_name || profile.email !== DB.me.email;
+    if (DB.me.account_locked || roleChanged) {
+      DB.me = profile;
+      if (roleChanged) {
+        DB.page = 'home';
+        DB.arg = {};
+        history.replaceState(null, '', dbRouteHash('home', {}));
+      }
+      void dbStart(profile);
+      return;
+    }
+    if (profileChanged) {
+      DB.me = profile;
+      render();
+    }
+  } catch (error) {
+    console.warn('Không kiểm tra được trạng thái khóa tài khoản:', error.message || error);
+  } finally {
+    DB_LIVE.accountLockChecking = false;
+  }
+}
+async function dbRefreshRealtimeAccess() {
+  if (!dbActive() || dbIsAdmin() || dbIsAccountLocked()) return;
+  if (DB_LIVE.accessRefreshChecking) {
+    DB_LIVE.accessRefreshPending = true;
+    return;
+  }
+  DB_LIVE.accessRefreshChecking = true;
+  const userId = DB.me.id;
+  const previousClassId = DB.classId;
+  try {
+    await dbLoadClasses();
+    if (!dbActive() || DB.me.id !== userId || dbIsAccountLocked()) return;
+    const classChanged = previousClassId !== DB.classId;
+    if (classChanged) {
+      DB.course = null;
+      DB.notifs = [];
+      try {
+        if (DB.classId && !dbIsClassLockedSession()) await dbLoadCourse();
+      } catch (error) {
+        console.error('Không tải được khóa học sau khi quyền truy cập lớp thay đổi:', error);
+      }
+      if (!dbActive() || DB.me.id !== userId || dbIsAccountLocked()) return;
+      if (DB.classId && !dbIsClassLockedSession()) await dbLoadNotifications();
+      else dbPaintBell();
+      try { localStorage.setItem('educmind.db.class', DB.classId); } catch (_) {}
+    } else if (dbIsClassLockedSession()) {
+      DB.notifs = [];
+      dbPaintBell();
+    }
+    const locked = dbIsClassLockedSession();
+    await dbGo(locked ? 'classes' : DB.page, locked ? {} : DB.arg);
+  } catch (error) {
+    console.warn('Không thể làm mới quyền truy cập sau thay đổi Realtime:', error.message || error);
+  } finally {
+    DB_LIVE.accessRefreshChecking = false;
+    if (DB_LIVE.accessRefreshPending) {
+      DB_LIVE.accessRefreshPending = false;
+      dbScheduleRealtimeAccessRefresh();
+    }
+  }
 }
 async function dbLoadClasses() {
-  DB.classes = await dbCall(EducMindDB.listClasses());
+  if (dbIsAdmin()) {
+    DB.classes = [];
+    DB.classId = '';
+    return;
+  }
+  const classes = await dbCall(EducMindDB.listClasses());
+  if (dbIsAccountLocked()) return;
+  DB.classes = classes;
   if (!DB.classes.some((c) => c.id === DB.classId)) {
     let saved = '';
     try { saved = localStorage.getItem('educmind.db.class') || ''; } catch (_) {}
@@ -438,8 +875,8 @@ function dbShowError(e, el) {
 /* Chạy một thao tác ghi: khóa nút trong lúc chờ, báo lỗi ngay tại chỗ (giữ nguyên nội dung đã nhập), thành công thì nạp lại trang.
    work trả về false để tự xử lý việc vẽ lại (không nạp lại trang). */
 async function dbRun(el, work, okMsg) {
-  if (dbTeacherSetupRequired() && !DB.dialog?.teacherSetup) {
-    dbShowError(new Error('Hãy bổ sung Lớp và Môn học trong Tài khoản trước khi sử dụng chức năng giáo viên.'), el);
+  if (dbTeacherSetupRequired() && !DB.dialog?.teacherSetup && el?.dataset?.act !== 'submitUserFeedback') {
+    dbShowError(new Error('Hãy chọn Lớp và Môn học trong danh sách ở Tài khoản trước khi sử dụng chức năng giáo viên.'), el);
     return;
   }
   const scope = (el && (el.tagName === 'FORM' ? el : el.closest('form'))) || el;
@@ -507,16 +944,32 @@ function dbUploadHide() {
   const n = document.getElementById('db-upload');
   if (n) n.hidden = true;
 }
-/* Hộp thoại: { title, body (html), okLabel, danger, wide, onOk(values) }. onOk ném lỗi thì hộp thoại ở lại và hiện lỗi. */
-function dbOpenDialog(d) { DB.dialog = d; render(); const f = document.querySelector('.db-dialog [autofocus], .db-dialog input, .db-dialog textarea, .db-dialog select, .db-dialog #db-dlg-ok'); if (f) f.focus(); }
-function dbCloseDialog() { DB.dialog = null; render(); }
+/* Hộp thoại: { title, body (html), okLabel, cancelLabel, danger, wide, preservePage, onOk(values) }. onOk ném lỗi thì hộp thoại ở lại và hiện lỗi. */
+function dbOpenDialog(d) {
+  DB.dialog = d;
+  const main = d.preservePage && app.querySelector('#main');
+  if (main) {
+    app.querySelector('.layout')?.classList.add('has-dialog');
+    main.insertAdjacentHTML('beforeend', dbDialogHtml());
+  } else render();
+  const f = document.querySelector('.db-dialog [autofocus], .db-dialog input, .db-dialog textarea, .db-dialog select, .db-dialog #db-dlg-ok');
+  if (f) f.focus();
+}
+function dbCloseDialog() {
+  const preservePage = DB.dialog?.preservePage;
+  DB.dialog = null;
+  if (preservePage) {
+    app.querySelector('.db-dialog')?.remove();
+    app.querySelector('.layout')?.classList.remove('has-dialog');
+  } else render();
+}
 function dbConfirm(title, text, okLabel, onOk, danger) { dbOpenDialog({ title, body: `<p class="muted">${text}</p>`, okLabel, danger, onOk }); }
 function dbDialogHtml() {
   const d = DB.dialog;
   if (!d) return '';
   return `<div class="ov db-dialog"><form class="dlg${d.wide ? ' db-dlg-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="db-dlg-t" data-act="dialogOk" novalidate>
     <h2 id="db-dlg-t" class="db-dlg-title">${d.title}</h2>${d.body || ''}${dbFormError()}
-    <div class="row db-dlg-actions"><button type="button" class="btn light" data-act="dialogClose">${d.onOk ? 'Hủy' : 'Đóng'}</button>${d.onOk ? `<button type="submit" id="db-dlg-ok" class="btn ${d.danger ? 'danger' : ''}">${d.okLabel || 'Lưu'}</button>` : ''}</div>
+    <div class="row db-dlg-actions"><button type="button" class="btn light" data-act="dialogClose">${h(d.cancelLabel || (d.onOk ? 'Hủy' : 'Đóng'))}</button>${d.onOk ? `<button type="submit" id="db-dlg-ok" class="btn ${d.danger ? 'danger' : ''}">${d.okLabel || 'Lưu'}</button>` : ''}</div>
   </form></div>`;
 }
 DB_ACT.dialogClose = () => dbCloseDialog();
@@ -526,7 +979,10 @@ DB_ACT.dialogOk = (form) => {
   return dbRun(form, async (v) => { const r = await d.onOk(v, form); if (DB.dialog === d) DB.dialog = null; return r; });
 };
 /* Nút điều hướng: data-page là trang cần mở, các data-* còn lại (ví dụ data-id, data-tab) thành tham số của trang. */
-DB_ACT.go = (el) => { const { act, page, ...arg } = el.dataset; return dbGo(page, arg); };
+DB_ACT.go = (el) => {
+  const { act, page, ...arg } = el.dataset;
+  return dbGo(page, arg);
+};
 DB_ACT.reload = () => dbGo(DB.page, DB.arg);
 DB_ACT.setClass = (el) => dbSetClass(el.value);
 
@@ -534,19 +990,40 @@ DB_ACT.setClass = (el) => dbSetClass(el.value);
 function dbDispatch(name, el, ev) {
   const fn = DB_ACT[name];
   if (!fn) { console.error('Chưa có thao tác:', name); return; }
+  if (dbIsAccountLocked() && name !== 'accountLockLogout') return;
+  if (typeof dbAssignmentGameActive === 'function' && dbAssignmentGameActive()
+      && !dbIsClassLockedSession()
+      && ['go', 'setClass', 'openNotif', 'openNotifs', 'openAccount', 'reload'].includes(name)) {
+    toast('Em đang trong lượt chơi chưa nộp. Hãy dùng nút “Rời đấu trường” trước khi chuyển trang.');
+    return;
+  }
+  if (dbIsClassLockedSession()) {
+    const allowed = ['classLockSwitch', 'classLockLogout', 'selectClass', 'setClass']
+      .includes(name) || (name === 'go' && el.dataset.page === 'classes');
+    if (!allowed) return;
+  }
   /* Hết hạn do không hoạt động: authGuard() trong render() sẽ đưa về màn hình đăng nhập, thao tác không được thực hiện. */
   if (Date.now() - sess.t > SESS_IDLE * 60000) { render(); return; }
   const setupDialogSave = name === 'dialogOk' && DB.dialog?.teacherSetup;
-  if (dbTeacherSetupRequired() && !setupDialogSave && !['go', 'setClass', 'openAccount', 'dialogClose', 'reload'].includes(name)) {
-    dbShowError(new Error('Hãy bổ sung Lớp và Môn học trong Tài khoản trước khi sử dụng chức năng giáo viên.'), el);
+  if (dbTeacherSetupRequired() && !setupDialogSave
+      && name !== 'submitUserFeedback'
+      && !['go', 'setClass', 'openAccount', 'dialogClose', 'reload', 'classLockLogout', 'accountLockLogout'].includes(name)) {
+    dbShowError(new Error('Hãy chọn Lớp và Môn học trong danh sách ở Tài khoản trước khi sử dụng chức năng giáo viên.'), el);
     return;
   }
   sess.t = Date.now();
+  if (el.getAttribute('role') === 'tab' && el.dataset.tab) dbUiStateWrite('tabs', name, el.dataset.tab);
   try { const r = fn(el, ev); if (r && typeof r.catch === 'function') r.catch((e) => { dbLogError(e); dbShowError(e, el); }); }
   catch (e) { dbLogError(e); dbShowError(e, el); }
 }
 app.addEventListener('click', (ev) => {
   if (!dbActive()) return;
+  const dialogOverlay = ev.target.closest('.db-dialog');
+  if (dialogOverlay && ev.target === dialogOverlay) {
+    ev.preventDefault();
+    if (!dialogOverlay.classList.contains('db-class-lock-overlay') && DB.dialog?.dismissible !== false) dbCloseDialog();
+    return;
+  }
   const dtOpen = ev.target.closest('[data-db-datetime-open]');
   if (dtOpen) { ev.preventDefault(); dbDatetimeOpen(dtOpen); return; }
   const el = ev.target.closest('[data-act]');
@@ -623,30 +1100,22 @@ document.addEventListener('input', (ev) => {
   const hourInput = dbDateTimePop.el.querySelector('[data-db-hour]');
   const minuteInput = dbDateTimePop.el.querySelector('[data-db-minute]');
   const secondInput = dbDateTimePop.el.querySelector('[data-db-second]');
-  let h = Math.max(0, Math.min(23, Number(hourInput?.value || 0)));
-  let m = Math.max(0, Math.min(59, Number(minuteInput?.value || 0)));
-  let s = Math.max(0, Math.min(59, Number(secondInput?.value || 0)));
+  const values = [hourInput?.value, minuteInput?.value, secondInput?.value];
+  const numbers = values.map(Number);
+  if (values.every((value) => value !== '') &&
+      numbers.every((value, index) => Number.isInteger(value) && value >= 0 && value <= (index === 0 ? 23 : 59))) {
+    dbDateTimePop.time = numbers.map(dbPad).join(':');
+  }
   const minimum = dbDatetimeMinimum(dbDateTimePop);
   const minIso = minimum && !isNaN(minimum)
     ? `${minimum.getFullYear()}-${dbPad(minimum.getMonth() + 1)}-${dbPad(minimum.getDate())}`
     : '';
-  if (minimum && dbDateTimePop.date === minIso) {
-    const selectedSeconds = h * 3600 + m * 60 + s;
-    const minSeconds = minimum.getHours() * 3600 + minimum.getMinutes() * 60 + minimum.getSeconds();
-    if (selectedSeconds < minSeconds) {
-      h = minimum.getHours();
-      m = minimum.getMinutes();
-      s = minimum.getSeconds();
-    }
-  }
-  hourInput.value = dbPad(h);
-  minuteInput.value = dbPad(m);
-  secondInput.value = dbPad(s);
-  dbDateTimePop.time = `${dbPad(h)}:${dbPad(m)}:${dbPad(s)}`;
-  const minuteMin = h === (minimum?.getHours() ?? -1) && dbDateTimePop.date === minIso
+  const hour = Number(hourInput?.value);
+  const minute = Number(minuteInput?.value);
+  const minuteMin = hour === (minimum?.getHours() ?? -1) && dbDateTimePop.date === minIso
     ? minimum.getMinutes()
     : 0;
-  const secondMin = h === (minimum?.getHours() ?? -1) && m === (minimum?.getMinutes() ?? -1) && dbDateTimePop.date === minIso
+  const secondMin = hour === (minimum?.getHours() ?? -1) && minute === (minimum?.getMinutes() ?? -1) && dbDateTimePop.date === minIso
     ? minimum.getSeconds()
     : 0;
   minuteInput.min = String(minuteMin);
@@ -666,12 +1135,18 @@ app.addEventListener('input', (ev) => {
   if (el) dbDispatch(el.dataset.input, el, ev);
 });
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && dbActive() && DB.dialog) dbCloseDialog();
+  if (ev.key === 'Escape' && dbActive() && DB.dialog && DB.dialog.dismissible !== false) dbCloseDialog();
 });
 
 /* ===== Vẽ màn hình (render() trong js/09-render.js gọi hàm này khi đăng nhập bằng Supabase) ===== */
 function dbRender() {
-  const P = DB_PAGES[DB.page] || DB_PAGES.home;
+  if (dbIsAccountLocked()) {
+    app.innerHTML = dbAccountLockDialogHtml();
+    document.title = 'Tài khoản đang bị khóa | EducMind';
+    document.getElementById('db-account-lock-logout')?.focus({ preventScroll: true });
+    return;
+  }
+  const P = dbIsClassLockedSession() ? DB_PAGES.classes : DB_PAGES[DB.page] || DB_PAGES.home;
   /* Giữ nội dung đang nhập khi màn hình được vẽ lại vì lý do khác (đổi giao diện sáng / tối, thu gọn thanh bên, …). */
   const keep = {};
   const routeKey = DB.page + '|' + JSON.stringify(DB.arg) + '|' + (DB.dialog ? DB.dialog.title : '');
@@ -683,11 +1158,13 @@ function dbRender() {
   }
   DB._routeKey = routeKey; DB.resetForms = false;
   let body;
-  if (DB.loadError) body = `<section class="panel"><h2>Không tải được dữ liệu</h2><p class="lead">${h(DB.loadError)}</p>${dbBtn('Thử lại', 'reload')}</section>`;
+  if (dbIsClassLockedSession()) body = `<section class="panel" role="status"><h2>Lớp học đang bị khóa</h2><p class="lead">Các chức năng của lớp này tạm thời không khả dụng. Hãy chọn lớp khác trong hộp thoại hoặc đăng xuất.</p></section>`;
+  else if (DB.loadError) body = `<section class="panel"><h2>Không tải được dữ liệu</h2><p class="lead">${h(DB.loadError)}</p>${dbBtn('Thử lại', 'reload')}</section>`;
   else if (DB.data == null) body = `<section class="panel db-loading" aria-busy="true"><p class="lead">Đang tải dữ liệu…</p></section>`;
-  else if (!P.noClass && !DB.classId) body = dbNoClassHtml();
+  else if (!dbIsAdmin() && !P.noClass && !DB.classId) body = dbNoClassHtml();
   else body = P.view(DB.data);
   dbShell(P, body);
+  dbRestoreUiDetails();
   for (const [id, s] of Object.entries(keep)) {
     const el = document.getElementById(id);
     if (!el) continue;
@@ -699,7 +1176,7 @@ function dbRender() {
 }
 function dbNoClassHtml() {
   if (dbTeacherSetupRequired()) {
-    return `<section class="panel"><h2>Cần bổ sung thông tin giáo viên</h2><p class="lead">Nhập Lớp và Môn học trong Tài khoản trước khi tạo nội dung hoặc sử dụng chức năng giáo viên.</p>${dbBtn('Mở Tài khoản', 'openAccount')}</section>`;
+    return `<section class="panel"><h2>Cần bổ sung thông tin giáo viên</h2><p class="lead">Chọn Lớp và Môn học trong danh sách ở Tài khoản trước khi tạo nội dung hoặc sử dụng chức năng giáo viên.</p>${dbBtn('Mở Tài khoản', 'openAccount')}</section>`;
   }
   return dbIsTeacher()
     ? `<section class="panel"><h2>Chưa có lớp nào</h2><p class="lead">Hãy tạo lớp đầu tiên, sau đó thêm bài học, bài tập và mời học sinh vào lớp bằng mã lớp.</p>${dbBtn('Tạo lớp', 'go', { page: 'classes' })}</section>`
@@ -711,15 +1188,39 @@ function dbNoClassHtml() {
 async function dbStart(profile) {
   dbReset();
   DB.me = profile;
-  DB.page = 'home'; DB.arg = {}; DB.data = null;
+  if (typeof dbStartAccountLockPolling === 'function') dbStartAccountLockPolling();
+  const route = dbRouteFromHash();
+  DB.page = route ? route.page : 'home'; DB.arg = route ? route.arg : {}; DB.data = null;
+  if (!dbIsAdmin() && DB_ADMIN_ONLY_PAGES.has(DB.page)) {
+    DB.page = 'home'; DB.arg = {};
+    history.replaceState(null, '', dbRouteHash(DB.page, DB.arg));
+  }
+  if (dbIsAdmin() && !DB_ADMIN_PAGES.has(DB.page)) {
+    DB.page = 'home'; DB.arg = {};
+  }
+  if (dbIsAccountLocked()) {
+    DB.data = null;
+    render();
+    return;
+  }
   render();
+  const startupSeq = DB.seq;
   try {
     await Promise.all([dbSyncClock(), dbLoadClasses()]);
-    await dbLoadCourse();
+    if (DB.seq !== startupSeq || dbIsAccountLocked() || DB.me?.id !== profile.id) return;
+    if (!dbIsAdmin() && !dbIsClassLockedSession()) await dbLoadCourse();
   } catch (e) { console.error(e); DB.loadError = dbErrText(e); }
+  if (dbIsAccountLocked() || DB.me?.id !== profile.id) return;
+  if (dbIsClassLockedSession()) {
+    DB.page = 'classes';
+    DB.arg = {};
+    history.replaceState(null, '', dbRouteHash(DB.page, DB.arg));
+  }
   dbStartNotifications();
+  if (dbIsAccountLocked()) return;
   if (!DB.loadError) await dbLoad();
   render();
+  dbRestoreScroll();
   if (!DB.loadError && dbTeacherSetupRequired()) {
     try { await DB_ACT.openAccount(); }
     catch (e) { dbLogError(e); dbShowError(e, app); }
@@ -730,5 +1231,4 @@ function dbReset() {
   if (typeof dbLiveStop === 'function') dbLiveStop();
   Object.assign(DB, { me: null, classes: [], classId: '', course: null, page: 'home', arg: {}, data: null, loading: false, loadError: '', dialog: null, notifs: [], resetForms: true, _routeKey: '' });
   DB.seq++;
-  if (typeof dbExamStop === 'function') dbExamStop();
 }

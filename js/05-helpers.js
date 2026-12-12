@@ -1,114 +1,747 @@
-/* EducMind · js/05-helpers.js
-   Hàm tiện ích dùng chung: lớp đang chọn, phần trăm, mức nắm vững, danh mục điều hướng, tiêu đề trang. */
-/* ===== Hàm tiện ích ===== */
-const selected=()=>{const v=visClasses();return v.find(c=>c.id===current)||v[0]};
-const pct=v=>Math.round((v||0)*100);
-const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
-const sAvg=s=>{const v=s.mastery.filter(x=>x!=null);return v.length?mean(v):0};
-const avg=c=>mean(c.students.map(sAvg));
-const openGaps=c=>c.students.flatMap(s=>s.gaps.map((g,j)=>({s,j,g})).filter(x=>x.g.status==='OPEN'));
-const gaps=c=>c.goals.map((g,i)=>({g,i,m:c.scores[i],n:c.students.filter(s=>s.gaps[i].status==='OPEN').length})).filter(x=>x.n>0);
-const needHelp=c=>c.students.filter(s=>s.mastery.some(v=>v!=null)&&sAvg(s)<.5);
-/* Âm thanh cho trò chơi bài tập. Khởi tạo Web Audio chỉ sau thao tác người dùng
-   để tránh bị trình duyệt chặn autoplay. */
-const DbSfx = (() => {
-  let context = null;
-  let musicTimer = null;
-  let enabled = true;
-  try {
-    enabled = localStorage.getItem('educmind.assignment.sound') !== 'off';
-  } catch (_) {}
+/* Hàm trình bày dùng chung cho giao diện Supabase. */
+let EDUCMIND_SUBJECTS = Object.freeze([
+  'Tin học',
+  'Toán học',
+  'Văn học',
+  'Vật lý',
+  'Sinh học',
+  'Hoá học',
+  'Giáo dục công dân',
+  'Ngoại ngữ',
+  'Địa lý',
+  'Công nghệ',
+  'Lịch sử',
+]);
+let EDUCMIND_CATALOG_READY = false;
+let EDUCMIND_CATALOG_PROMISE = null;
+let EDUCMIND_CATALOG_CHANNEL = null;
+let EDUCMIND_CATALOG_POLL = null;
+let EDUCMIND_CATALOG_REFRESH_TIMER = null;
+let EDUCMIND_CATALOG_LOAD_SEQ = 0;
+const educmindSubjectIsValid = (subject) => EDUCMIND_SUBJECTS.includes(subject);
 
+function educmindApplySchoolCatalog(catalog) {
+  const grades = (catalog?.grades || []).map(Number).filter(educmindGradeIsValidCandidate);
+  const classes = (catalog?.classes || []).map((item) => typeof item === 'string' ? item : item.name);
+  const subjects = (catalog?.subjects || []).map(String);
+  if (!grades.length || !subjects.length || classes.some((name) =>
+    !/^([1-9][0-9]*)A([1-9][0-9]*)$/.test(name) ||
+    !grades.includes(educmindClassGradeNumber(name)))) {
+    throw new Error('Danh mục khối, lớp hoặc môn học nhận được từ máy chủ không hợp lệ.');
+  }
+  const changed = JSON.stringify([EDUCMIND_GRADE_CATALOG, EDUCMIND_CLASS_CATALOG, EDUCMIND_SUBJECTS])
+    !== JSON.stringify([grades, classes, subjects]);
+  EDUCMIND_GRADE_CATALOG = [...new Set(grades)].sort((a, b) => a - b);
+  EDUCMIND_CLASS_CATALOG = [...new Set(classes)].sort((a, b) => {
+    const gradeA = educmindClassGradeNumber(a), gradeB = educmindClassGradeNumber(b);
+    return gradeA - gradeB || Number(a.split('A')[1]) - Number(b.split('A')[1]);
+  });
+  EDUCMIND_SUBJECTS = Object.freeze([...new Set(subjects)]);
+  EDUCMIND_CATALOG_READY = true;
+  educmindRefreshSchoolCatalogControls();
+  return changed;
+}
+
+function educmindGradeIsValidCandidate(grade) {
+  return Number.isInteger(grade) && grade >= 1 && grade <= 32767;
+}
+
+async function educmindRefreshSchoolCatalog() {
+  if (!supabaseClient) throw new Error('Không tải được cấu hình khối, lớp và môn học từ máy chủ.');
+  const loadSeq = ++EDUCMIND_CATALOG_LOAD_SEQ;
+  const { data, error } = await EducMindDB.getSchoolCatalog();
+  if (error) {
+    const failure = new Error(error.message || 'Không tải được cấu hình khối, lớp và môn học.');
+    failure.raw = error;
+    throw failure;
+  }
+  if (loadSeq !== EDUCMIND_CATALOG_LOAD_SEQ) return educmindRefreshSchoolCatalog();
+  return educmindApplySchoolCatalog(data);
+}
+
+function educmindEnsureSchoolCatalog() {
+  if (EDUCMIND_CATALOG_READY) return Promise.resolve(false);
+  if (!EDUCMIND_CATALOG_PROMISE) {
+    EDUCMIND_CATALOG_PROMISE = educmindRefreshSchoolCatalog()
+      .finally(() => { EDUCMIND_CATALOG_PROMISE = null; });
+  }
+  return EDUCMIND_CATALOG_PROMISE;
+}
+
+function educmindStartSchoolCatalogSync() {
+  if (!supabaseClient || EDUCMIND_CATALOG_CHANNEL) return;
+  let subscribed = false;
+  const refresh = () => {
+    if (EDUCMIND_CATALOG_REFRESH_TIMER) clearTimeout(EDUCMIND_CATALOG_REFRESH_TIMER);
+    EDUCMIND_CATALOG_REFRESH_TIMER = setTimeout(() => {
+      EDUCMIND_CATALOG_REFRESH_TIMER = null;
+      void educmindRefreshSchoolCatalog().then((changed) => {
+        if (changed && typeof dbIsAdmin === 'function' && dbIsAdmin()
+            && DB.page === 'settings' && !DB.dialog) dbScheduleRealtimeDataRefresh();
+      }).catch((error) => console.warn('Không thể đồng bộ danh mục khối, lớp và môn học:', error.message || error));
+    }, 120);
+  };
+  const channel = supabaseClient.channel('educmind-school-catalog');
+  for (const table of ['school_grades', 'school_classes', 'school_subjects']) {
+    channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh);
+  }
+  channel.subscribe((status) => {
+    subscribed = status === 'SUBSCRIBED';
+  });
+  EDUCMIND_CATALOG_CHANNEL = channel;
+  EDUCMIND_CATALOG_POLL = setInterval(() => {
+    if (!subscribed) void refresh();
+  }, 30000);
+}
+
+function educmindRefreshSchoolCatalogControls() {
+  document.querySelectorAll('[data-school-subject-select]').forEach((subjectSelect) => {
+    const selected = EDUCMIND_SUBJECTS.includes(subjectSelect.value) ? subjectSelect.value : '';
+    subjectSelect.innerHTML = `<option value="">Chọn môn học</option>${EDUCMIND_SUBJECTS.map((subject) =>
+      `<option value="${h(subject)}">${h(subject)}</option>`).join('')}`;
+    subjectSelect.value = selected;
+  });
+  document.querySelectorAll('[data-class-picker]').forEach((picker) => {
+    const trigger = picker.querySelector('[data-class-picker-trigger]');
+    const menu = picker.querySelector('.educmind-class-picker-menu');
+    if (!trigger || !menu) return;
+    if (!educmindClassIsValid(trigger.value)) trigger.value = '';
+    trigger.setAttribute('aria-expanded', 'false');
+    menu.outerHTML = educmindClassPickerMenu(trigger.id);
+  });
+}
+
+function educmindSubjectSelect(id, name, selectedSubject = '', required = false) {
+  const selected = educmindSubjectIsValid(selectedSubject) ? selectedSubject : '';
+  return `<select id="${h(id)}" name="${h(name)}" data-school-subject-select${required ? ' required' : ''}>
+    <option value=""${selected ? '' : ' selected'}>Chọn môn học</option>
+    ${EDUCMIND_SUBJECTS.map((subject) => `<option value="${h(subject)}"${selected === subject ? ' selected' : ''}>${h(subject)}</option>`).join('')}
+  </select>`;
+}
+function educmindClassPicker(id, name, selectedClass = '', required = false) {
+  const selected = educmindClassIsValid(selectedClass) ? selectedClass : '';
+  return `<div class="educmind-class-picker" data-class-picker>
+    <input id="${h(id)}" name="${h(name)}" class="educmind-class-picker-trigger" type="text" value="${h(selected)}" placeholder="Chọn khối và lớp" autocomplete="off" readonly role="combobox" aria-haspopup="menu" aria-expanded="false" aria-controls="${h(id)}-menu"${required ? ' required' : ''} data-class-picker-trigger>
+    ${educmindClassPickerMenu(id)}
+  </div>`;
+}
+function educmindClassPickerMenu(id) {
+  const grades = educmindGradeValues().filter((grade) => educmindClassNamesForGrade(grade).length);
+  return `<div id="${h(id)}-menu" class="educmind-class-picker-menu" hidden>
+      <div class="educmind-class-picker-grades" role="menu" aria-label="Chọn khối">
+        ${grades.map((grade) => `<button type="button" class="educmind-class-picker-grade" role="menuitem" data-class-picker-grade="${grade}" aria-haspopup="menu" aria-expanded="false" aria-controls="${h(id)}-grade-${grade}"><span aria-hidden="true">📁</span> Khối ${grade}<span class="educmind-class-picker-chevron" aria-hidden="true">›</span></button>`).join('')}
+      </div>
+      ${grades.map((grade) => `<div id="${h(id)}-grade-${grade}" class="educmind-class-picker-submenu" role="menu" aria-label="Lớp khối ${grade}" data-class-picker-submenu="${grade}" hidden>
+        ${educmindClassNamesForGrade(grade).map((className) => `<button type="button" role="menuitem" data-class-picker-value="${className}" data-class-picker-grade="${grade}" aria-label="Chọn lớp ${className}">${className}</button>`).join('')}
+      </div>`).join('')}
+    </div>`;
+}
+function educmindClassPickerSetActive(picker, grade) {
+  for (const button of picker.querySelectorAll('[data-class-picker-grade][aria-haspopup="menu"]')) {
+    const active = button.dataset.classPickerGrade === String(grade);
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-expanded', String(active));
+  }
+  for (const submenu of picker.querySelectorAll('[data-class-picker-submenu]')) {
+    submenu.hidden = submenu.dataset.classPickerSubmenu !== String(grade);
+  }
+}
+function educmindClassPickerSetOpen(picker, open) {
+  const trigger = picker.querySelector('[data-class-picker-trigger]');
+  const menu = picker.querySelector('.educmind-class-picker-menu');
+  if (!trigger || !menu) return;
+  menu.hidden = !open;
+  trigger.setAttribute('aria-expanded', String(open));
+  if (!open) educmindClassPickerSetActive(picker, '');
+}
+document.addEventListener('click', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const trigger = event.target.closest('[data-class-picker-trigger]');
+  const picker = event.target.closest('[data-class-picker]');
+  if (trigger && picker) {
+    const opening = picker.querySelector('.educmind-class-picker-menu')?.hidden;
+    for (const other of document.querySelectorAll('[data-class-picker]')) {
+      if (other !== picker) educmindClassPickerSetOpen(other, false);
+    }
+    educmindClassPickerSetOpen(picker, opening);
+    return;
+  }
+  const gradeButton = event.target.closest('[data-class-picker-grade][aria-haspopup="menu"]');
+  if (gradeButton && picker) {
+    educmindClassPickerSetActive(picker, gradeButton.dataset.classPickerGrade);
+    return;
+  }
+  const classButton = event.target.closest('[data-class-picker-value]');
+  if (classButton && picker) {
+    const input = picker.querySelector('[data-class-picker-trigger]');
+    input.value = classButton.dataset.classPickerValue;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    educmindClassPickerSetOpen(picker, false);
+    input.focus();
+    return;
+  }
+  if (!picker) {
+    for (const other of document.querySelectorAll('[data-class-picker]')) educmindClassPickerSetOpen(other, false);
+  }
+});
+document.addEventListener('pointerover', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest('[data-class-picker-grade][aria-haspopup="menu"]');
+  const picker = button?.closest('[data-class-picker]');
+  if (button && picker && !picker.querySelector('.educmind-class-picker-menu')?.hidden) {
+    educmindClassPickerSetActive(picker, button.dataset.classPickerGrade);
+  }
+});
+document.addEventListener('focusin', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest('[data-class-picker-grade][aria-haspopup="menu"]');
+  const picker = button?.closest('[data-class-picker]');
+  if (button && picker) educmindClassPickerSetActive(picker, button.dataset.classPickerGrade);
+});
+document.addEventListener('focusout', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const picker = event.target.closest('[data-class-picker]');
+  if (picker) setTimeout(() => {
+    if (!picker.contains(document.activeElement)) educmindClassPickerSetOpen(picker, false);
+  }, 0);
+});
+document.addEventListener('keydown', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const picker = event.target.closest('[data-class-picker]');
+  if (!picker) return;
+  const trigger = picker.querySelector('[data-class-picker-trigger]');
+  const menu = picker.querySelector('.educmind-class-picker-menu');
+  if (event.key === 'Escape' && menu && !menu.hidden) {
+    event.preventDefault();
+    educmindClassPickerSetOpen(picker, false);
+    trigger?.focus();
+    return;
+  }
+  if (event.target.matches('[data-class-picker-trigger]') && ['Enter', ' ', 'ArrowDown'].includes(event.key)) {
+    event.preventDefault();
+    educmindClassPickerSetOpen(picker, true);
+    picker.querySelector('[data-class-picker-grade]')?.focus();
+    return;
+  }
+  if (event.target.matches('[data-class-picker-grade][aria-haspopup="menu"]') && ['ArrowRight', 'Enter', ' '].includes(event.key)) {
+    event.preventDefault();
+    educmindClassPickerSetActive(picker, event.target.dataset.classPickerGrade);
+    picker.querySelector(`[data-class-picker-submenu="${event.target.dataset.classPickerGrade}"] [data-class-picker-value]`)?.focus();
+    return;
+  }
+  if (event.target.matches('[data-class-picker-grade][aria-haspopup="menu"]') && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+    event.preventDefault();
+    const buttons = [...picker.querySelectorAll('.educmind-class-picker-grade')];
+    const index = buttons.indexOf(event.target);
+    buttons[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    return;
+  }
+  if (event.target.matches('[data-class-picker-value]') && event.key === 'ArrowLeft') {
+    event.preventDefault();
+    picker.querySelector(`[data-class-picker-grade="${event.target.dataset.classPickerGrade}"][aria-haspopup="menu"]`)?.focus();
+    return;
+  }
+  if (event.target.matches('[data-class-picker-value]') && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+    event.preventDefault();
+    const buttons = [...event.target.closest('.educmind-class-picker-submenu').querySelectorAll('[data-class-picker-value]')];
+    const index = buttons.indexOf(event.target);
+    buttons[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+  }
+});
+const pct = (value) => Math.round((value || 0) * 100);
+const masteryTierThresholds = () => ({
+  need: Number(DB.course?.mastery_need_threshold ?? 0.4),
+  good: Number(DB.course?.mastery_good_threshold ?? 0.7),
+});
+const tier = (value) => {
+  const thresholds = masteryTierThresholds();
+  return value < thresholds.need ? 'need' : value < thresholds.good ? 'prog' : 'good';
+};
+const TIER = {
+  need: { label: 'Cần ôn', icon: 'alert' },
+  prog: { label: 'Đang tiến bộ', icon: 'trend' },
+  good: { label: 'Vững', icon: 'check' },
+};
+const tierPill = (value) => {
+  const level = tier(value);
+  return `<span class="pill ${level}">${ic(TIER[level].icon, 14)}${TIER[level].label}</span>`;
+};
+const bar = (value, cls, label) => `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct(value)}" aria-label="${label}"><span class="${cls || ''}" style="width:${pct(value)}%"></span></div>`;
+const metric = (icon, label, value, hint) => `<div class="card metric"><span class="mi">${ic(icon, 20)}</span><div><div class="label">${label}</div><strong>${value}</strong><div class="hint">${hint}</div></div></div>`;
+
+const DbAssignmentSfx = (() => {
+  let context = null, masterGain = null, suspenseTimer = null;
   function getContext() {
-    if (!enabled) return null;
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return null;
-    if (!context) context = new AudioContextClass();
-    if (context.state === 'suspended') context.resume().catch(() => {});
-    return context;
+    try {
+      if (!context) {
+        context = new AudioContextClass();
+        masterGain = context.createGain();
+        masterGain.gain.value = 0.9;
+        masterGain.connect(context.destination);
+      }
+      if (context.state === 'suspended') {
+        context.resume().catch((error) => console.warn('Không thể khởi động hiệu ứng âm thanh:', error));
+      }
+      return context;
+    } catch (error) {
+      console.warn('Trình duyệt không hỗ trợ hiệu ứng âm thanh:', error);
+      return null;
+    }
   }
-
-  function tone(frequency, duration = 0.12, volume = 0.05, delay = 0) {
+  function voice(frequency, { duration = 0.16, volume = 0.12, delay = 0, type = 'sine', slideTo = 0, attack = 0.012, filterFreq = 0 } = {}) {
     const ctx = getContext();
-    if (!ctx) return;
+    if (!ctx || !masterGain) return;
     const start = ctx.currentTime + delay;
     const oscillator = ctx.createOscillator();
     const gain = ctx.createGain();
-    oscillator.type = 'sine';
+    oscillator.type = type;
     oscillator.frequency.setValueAtTime(frequency, start);
+    if (slideTo > 0) oscillator.frequency.exponentialRampToValueAtTime(slideTo, start + duration);
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(volume, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), start + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-    oscillator.connect(gain);
-    gain.connect(ctx.destination);
+    if (filterFreq > 0) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(filterFreq, start);
+      oscillator.connect(filter);
+      filter.connect(gain);
+    } else oscillator.connect(gain);
+    gain.connect(masterGain);
     oscillator.start(start);
-    oscillator.stop(start + duration + 0.02);
+    oscillator.stop(start + duration + 0.03);
   }
-
-  function stopAssignmentMusic() {
-    if (musicTimer) clearInterval(musicTimer);
-    musicTimer = null;
+  function drumHit(delay = 0, volume = 0.16, pitch = 92) {
+    voice(pitch, { duration: 0.18, volume, delay, slideTo: 38, attack: 0.005 });
+    voice(pitch * 1.5, { duration: 0.07, volume: volume * 0.35, delay, type: 'triangle', slideTo: 55, attack: 0.004 });
   }
-
-  function startAssignmentMusic() {
-    stopAssignmentMusic();
-    if (!enabled) return;
-    let step = 0;
-    const notes = [523.25, 659.25, 783.99, 659.25];
-    const play = () => {
-      tone(notes[step % notes.length], 0.09, 0.025);
-      step += 1;
-    };
-    play();
-    musicTimer = setInterval(play, 900);
+  function stop() {
+    if (suspenseTimer) clearInterval(suspenseTimer);
+    suspenseTimer = null;
   }
-
-  function playAssignment(kind) {
-    if (!enabled) return;
-    if (kind === 'right') {
-      tone(523.25, 0.12, 0.06);
-      tone(659.25, 0.12, 0.06, 0.12);
-      tone(783.99, 0.16, 0.06, 0.24);
+  function play(kind) {
+    if (!getContext()) return;
+    stop();
+    if (kind === 'intro' || kind === 'lights_down') {
+      drumHit(0, 0.2, 105);
+      [261.63, 311.13, 392, 523.25, 622.25, 783.99].forEach((frequency, index) => {
+        voice(frequency, { duration: 0.22, volume: 0.1, delay: index * 0.065, type: 'triangle', filterFreq: 1800 });
+      });
+      voice(130.81, { duration: 0.9, volume: 0.12, delay: 0.08, type: 'sawtooth', filterFreq: 340, attack: 0.04 });
+    } else if (kind === 'select') {
+      voice(587.33, { duration: 0.075, volume: 0.1, type: 'triangle', filterFreq: 1600, attack: 0.006 });
+      voice(880, { duration: 0.09, volume: 0.075, delay: 0.035 });
+    } else if (kind === 'lock') {
+      drumHit(0, 0.2, 110);
+      voice(196, { duration: 0.65, volume: 0.12, type: 'sawtooth', filterFreq: 620, attack: 0.01 });
+      voice(392, { duration: 0.48, volume: 0.1, delay: 0.02, type: 'triangle', filterFreq: 1200 });
+      voice(587.33, { duration: 0.55, volume: 0.08, delay: 0.06 });
+      let beat = 0;
+      suspenseTimer = setInterval(() => {
+        if (beat >= 4) { stop(); return; }
+        drumHit(0, 0.13, 86 + beat * 6);
+        drumHit(0.13, 0.09, 72 + beat * 4);
+        voice(293.66 + beat * 22, { duration: 0.16, volume: 0.07, delay: 0.04 });
+        beat++;
+      }, 270);
+    } else if (kind === 'right') {
+      drumHit(0, 0.17, 100);
+      [523.25, 659.25, 783.99, 1046.5].forEach((frequency, index) => {
+        voice(frequency, { duration: 0.24 + index * 0.08, volume: 0.13, delay: index * 0.085, type: 'triangle', filterFreq: 2400 });
+      });
+      voice(261.63, { duration: 0.6, volume: 0.1, delay: 0.24, type: 'triangle', filterFreq: 700 });
+    } else if (kind === 'milestone') {
+      drumHit(0, 0.2, 110);
+      drumHit(0.18, 0.18, 120);
+      [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((frequency, index) => {
+        voice(frequency, { duration: 0.32 + (index === 5 ? 0.35 : 0), volume: 0.14, delay: index * 0.08, type: 'triangle', filterFreq: 3000 });
+      });
+      voice(261.63, { duration: 0.85, volume: 0.12, delay: 0.25, type: 'sawtooth', filterFreq: 520 });
     } else if (kind === 'wrong') {
-      tone(220, 0.18, 0.05);
-      tone(174.61, 0.22, 0.05, 0.16);
-    } else {
-      tone(440, 0.08, 0.035);
+      drumHit(0, 0.16, 82);
+      voice(311.13, { duration: 0.26, volume: 0.12, type: 'sawtooth', slideTo: 277.18, filterFreq: 760 });
+      voice(233.08, { duration: 0.44, volume: 0.12, delay: 0.2, type: 'sawtooth', slideTo: 174.61, filterFreq: 580 });
+      voice(116.54, { duration: 0.52, volume: 0.1, delay: 0.2, type: 'triangle', filterFreq: 320 });
+    } else if (kind === 'next') {
+      voice(392, { duration: 0.1, volume: 0.09 });
+      voice(523.25, { duration: 0.14, volume: 0.1, delay: 0.07, type: 'triangle', filterFreq: 1800 });
+      voice(659.25, { duration: 0.18, volume: 0.09, delay: 0.14 });
+    } else if (kind === 'manual') {
+      voice(440, { duration: 0.12, volume: 0.1, type: 'triangle', filterFreq: 1600 });
+      voice(587.33, { duration: 0.22, volume: 0.1, delay: 0.1 });
     }
   }
+  return { play, stop };
+})();
 
-  function toggleAssignment() {
-    enabled = !enabled;
-    try {
-      localStorage.setItem('educmind.assignment.sound', enabled ? 'on' : 'off');
-    } catch (_) {}
-    if (!enabled) stopAssignmentMusic();
-    return enabled;
+const DbAssignmentMusic = (() => {
+  const trackStorageKey = 'educmind.assignment.sound.track';
+  const customNameStorageKey = 'educmind.assignment.sound.custom-name';
+  const tracks = {
+    music01: 'assets/sounds/music01.mp3',
+    music02: 'assets/sounds/music02.mp3',
+  };
+  let selectedTrack = 'music01';
+  let selectedScope = '';
+  let player = null;
+  let customBlob = null;
+  let customBlobScope = '';
+  let customBlobLoad = null;
+  let customBlobLoadScope = '';
+  let customSoundRevision = 0;
+  let customUrl = '';
+  let playing = false;
+  let gameActive = false;
+  let playbackRequest = 0;
+  let volumeFadeTimer = null;
+  const activeMedia = new Set();
+  const youtubePlayers = new WeakMap();
+  let youtubeApiLoading = false;
+  let soundDbPromise = null;
+  function preferenceScope() {
+    return typeof DB !== 'undefined' && DB.me && DB.me.id ? String(DB.me.id) : 'default';
   }
+  function preferenceKey(key, scope = preferenceScope()) {
+    return `${key}:${scope}`;
+  }
+  function loadSelectedTrack() {
+    const scope = preferenceScope();
+    if (scope === selectedScope) return;
+    selectedScope = scope;
+    selectedTrack = 'music01';
+    try {
+      const savedTrack = localStorage.getItem(preferenceKey(trackStorageKey, scope));
+      if (savedTrack === 'none' || savedTrack === 'music01' || savedTrack === 'music02' || savedTrack === 'custom') selectedTrack = savedTrack;
+    } catch (error) {
+      console.error('Không đọc được tùy chọn âm thanh:', error);
+    }
+  }
+  function openSoundDb() {
+    if (!window.indexedDB) return Promise.reject(new Error('Trình duyệt không hỗ trợ lưu tệp âm thanh.'));
+    if (!soundDbPromise) {
+      soundDbPromise = new Promise((resolve, reject) => {
+        const request = window.indexedDB.open('educmind-audio-preferences', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('sounds');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('Không mở được kho lưu âm thanh.'));
+        request.onblocked = () => reject(new Error('Kho lưu âm thanh đang được sử dụng ở thẻ khác.'));
+      });
+    }
+    return soundDbPromise;
+  }
+  async function loadCustomSound() {
+    const scope = preferenceScope();
+    if (customBlob && customBlobScope === scope) return customBlob;
+    if (customBlobLoad && customBlobLoadScope === scope) return customBlobLoad;
+    const key = preferenceKey('assignment-custom', scope);
+    const revision = customSoundRevision;
+    customBlobLoadScope = scope;
+    customBlobLoad = (async () => {
+      const db = await openSoundDb();
+      const blob = await new Promise((resolve, reject) => {
+        const request = db.transaction('sounds', 'readonly').objectStore('sounds').get(key);
+        request.onsuccess = () => resolve(request.result?.blob || null);
+        request.onerror = () => reject(request.error || new Error('Không đọc được âm thanh đã lưu.'));
+      });
+      if (revision !== customSoundRevision) throw new Error('Âm thanh tùy chỉnh đã thay đổi. Hãy chọn lại.');
+      if (!blob) throw new Error('Không tìm thấy tệp âm thanh đã tải lên. Hãy tải lại tệp.');
+      customBlob = blob;
+      customBlobScope = scope;
+      return blob;
+    })();
+    try {
+      return await customBlobLoad;
+    } finally {
+      if (customBlobLoadScope === scope) {
+        customBlobLoad = null;
+        customBlobLoadScope = '';
+      }
+    }
+  }
+  function getPlayer() {
+    if (!player) {
+      player = new Audio();
+      player.loop = true;
+      player.preload = 'auto';
+      player.volume = activeMedia.size ? 0.06 : 0.35;
+    }
+    return player;
+  }
+  function syncMusicVolume() {
+    if (!player) return;
+    if (volumeFadeTimer) clearInterval(volumeFadeTimer);
+    const start = player.volume;
+    const target = activeMedia.size ? 0.06 : 0.35;
+    const steps = 10;
+    let step = 0;
+    if (Math.abs(start - target) < 0.005) {
+      player.volume = target;
+      volumeFadeTimer = null;
+      return;
+    }
+    volumeFadeTimer = setInterval(() => {
+      step++;
+      if (player) player.volume = start + (target - start) * (step / steps);
+      if (step >= steps) {
+        clearInterval(volumeFadeTimer);
+        volumeFadeTimer = null;
+      }
+    }, 25);
+  }
+  function isAudibleMedia(media) {
+    return media && (media.tagName === 'AUDIO' || media.tagName === 'VIDEO')
+      && !media.paused && !media.ended && !media.muted && media.volume > 0;
+  }
+  function mediaStarted(event) {
+    const media = event.target;
+    if (media === player || !isAudibleMedia(media)) return;
+    activeMedia.add(media);
+    syncMusicVolume();
+  }
+  function mediaStopped(event) {
+    if (activeMedia.delete(event.target)) syncMusicVolume();
+  }
+  function registerYoutubePlayers() {
+    if (!window.YT || !window.YT.Player) return;
+    document.querySelectorAll('iframe[src*="enablejsapi=1"]').forEach((frame) => {
+      if (youtubePlayers.has(frame)) return;
+      try {
+        const youtubePlayer = new window.YT.Player(frame, {
+          events: {
+            onStateChange(event) {
+              const isPlaying = event.data === 1;
+              if (isPlaying) activeMedia.add(frame);
+              else activeMedia.delete(frame);
+              syncMusicVolume();
+            },
+          },
+        });
+        youtubePlayers.set(frame, youtubePlayer);
+      } catch (error) {
+        console.warn('Không thể theo dõi trạng thái phát video YouTube:', error);
+      }
+    });
+  }
+  function ensureYoutubeApi() {
+    if (!document.querySelector('iframe[src*="enablejsapi=1"]')) return;
+    if (window.YT && window.YT.Player) {
+      registerYoutubePlayers();
+      return;
+    }
+    if (youtubeApiLoading) return;
+    youtubeApiLoading = true;
+    const previousReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      youtubeApiLoading = false;
+      if (typeof previousReady === 'function') previousReady();
+      registerYoutubePlayers();
+    };
+    const script = document.createElement('script');
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.async = true;
+    script.onerror = () => {
+      youtubeApiLoading = false;
+      console.warn('Không tải được YouTube IFrame API để điều chỉnh nhạc nền.');
+    };
+    document.head.appendChild(script);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('play', mediaStarted, true);
+    document.addEventListener('pause', mediaStopped, true);
+    document.addEventListener('ended', mediaStopped, true);
+    document.addEventListener('emptied', mediaStopped, true);
+    document.addEventListener('volumechange', (event) => {
+      const media = event.target;
+      if (!media || (media.tagName !== 'AUDIO' && media.tagName !== 'VIDEO')) return;
+      if (isAudibleMedia(media)) activeMedia.add(media);
+      else activeMedia.delete(media);
+      syncMusicVolume();
+    }, true);
+    if (window.MutationObserver) {
+      const observer = new window.MutationObserver(() => {
+        let changed = false;
+        activeMedia.forEach((media) => {
+          if (!media.isConnected || media.paused || media.ended || media.muted || media.volume === 0) {
+            activeMedia.delete(media);
+            changed = true;
+          }
+        });
+        if (changed) syncMusicVolume();
+        ensureYoutubeApi();
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    ensureYoutubeApi();
+  }
+  function saveSelectedTrack(track) {
+    loadSelectedTrack();
+    try {
+      localStorage.setItem(preferenceKey(trackStorageKey), track);
+    } catch (error) {
+      throw new Error('Không lưu được lựa chọn âm thanh trên thiết bị này.');
+    }
+    selectedTrack = track;
+  }
+  function stopMusicPlayback() {
+    playing = false;
+    playbackRequest++;
+    if (volumeFadeTimer) clearInterval(volumeFadeTimer);
+    volumeFadeTimer = null;
+    if (player) {
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+    }
+    if (customUrl) URL.revokeObjectURL(customUrl);
+    customUrl = '';
+  }
+  function stopAssignmentMusic() {
+    gameActive = false;
+    stopMusicPlayback();
+    DbAssignmentSfx.stop();
+  }
+  async function startAssignmentMusic() {
+    stopMusicPlayback();
+    loadSelectedTrack();
+    gameActive = true;
+    if (selectedTrack === 'none') return;
+    playing = true;
+    const requestId = ++playbackRequest;
+    const audio = getPlayer();
+    const track = selectedTrack;
+    let src = '';
+    try {
+      src = tracks[track] || URL.createObjectURL(await loadCustomSound());
+      if (requestId !== playbackRequest || !playing) {
+        if (!tracks[track]) URL.revokeObjectURL(src);
+        return;
+      }
+      if (!tracks[track]) customUrl = src;
+      audio.src = src;
+      syncMusicVolume();
+      await audio.play();
+    } catch (error) {
+      if (requestId === playbackRequest) {
+        playing = false;
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+        if (customUrl) URL.revokeObjectURL(customUrl);
+        customUrl = '';
+        console.warn('Không thể phát âm thanh trò chơi:', error);
+        toast('Không phát được âm thanh. Hãy kiểm tra tệp hoặc thử chọn âm thanh khác.');
+      }
+    }
+  }
+  async function selectAssignmentSound(track) {
+    loadSelectedTrack();
+    if (track !== 'none' && track !== 'music01' && track !== 'music02' && track !== 'custom') {
+      throw new Error('Âm thanh được chọn không hợp lệ.');
+    }
+    if (track === 'custom') await loadCustomSound();
+    saveSelectedTrack(track);
+    if (gameActive) await startAssignmentMusic();
+  }
+  async function saveCustomAssignmentSound(file) {
+    if (!file || (file.type && !file.type.startsWith('audio/'))) {
+      throw new Error('Chọn một tệp âm thanh hợp lệ.');
+    }
+    const scope = preferenceScope();
+    const key = preferenceKey('assignment-custom', scope);
+    customSoundRevision++;
+    customBlobLoad = null;
+    customBlobLoadScope = '';
+    const db = await openSoundDb();
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction('sounds', 'readwrite');
+      transaction.objectStore('sounds').put({ blob: file, name: file.name }, key);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error || new Error('Không lưu được tệp âm thanh.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Không lưu được tệp âm thanh.'));
+    });
+    customBlob = file;
+    customBlobScope = scope;
+    try {
+      localStorage.setItem(preferenceKey(customNameStorageKey, scope), file.name);
+    } catch (error) {
+      throw new Error('Đã tải tệp lên nhưng không lưu được tên tệp trên thiết bị.');
+    }
+    saveSelectedTrack('custom');
+  }
+  async function removeCustomAssignmentSound() {
+    loadSelectedTrack();
+    const scope = preferenceScope();
+    const key = preferenceKey('assignment-custom', scope);
+    const db = await openSoundDb();
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction('sounds', 'readwrite');
+      transaction.objectStore('sounds').delete(key);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error || new Error('Không xóa được âm thanh đã tải lên.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Không xóa được âm thanh đã tải lên.'));
+    });
 
+    customSoundRevision++;
+    customBlob = null;
+    customBlobScope = '';
+    customBlobLoad = null;
+    customBlobLoadScope = '';
+    const wasSelected = selectedTrack === 'custom';
+    if (customUrl) stopMusicPlayback();
+    if (wasSelected) selectedTrack = 'music01';
+
+    let storageError = null;
+    try {
+      localStorage.removeItem(preferenceKey(customNameStorageKey, scope));
+      if (wasSelected) localStorage.setItem(preferenceKey(trackStorageKey, scope), 'music01');
+    } catch (error) {
+      storageError = new Error('Đã xóa âm thanh nhưng không lưu được tùy chọn trên thiết bị.');
+    }
+
+    if (wasSelected && gameActive) await startAssignmentMusic();
+    if (storageError) throw storageError;
+  }
   return {
-    get assignmentEnabled() { return enabled; },
-    toggleAssignment,
-    playAssignment,
+    get assignmentTrack() {
+      loadSelectedTrack();
+      if (selectedTrack === 'custom') loadCustomSound().catch((error) => console.warn('Không tải được âm thanh đã lưu:', error));
+      return selectedTrack;
+    },
+    get customAssignmentSoundName() {
+      loadSelectedTrack();
+      try { return localStorage.getItem(preferenceKey(customNameStorageKey)) || ''; }
+      catch (error) { console.error('Không đọc được tên âm thanh đã lưu:', error); return ''; }
+    },
+    get assignmentGameActive() { return gameActive; },
+    selectAssignmentSound,
+    saveCustomAssignmentSound,
+    removeCustomAssignmentSound,
     startAssignmentMusic,
     stopAssignmentMusic,
   };
 })();
-/* Mức nắm vững: <40% Cần ôn · 40–69% Đang tiến bộ · ≥70% Vững (như bản gốc) */
-const tier=v=>v<.4?'need':v<.7?'prog':'good';
-const TIER={need:{label:'Cần ôn',icon:'alert'},prog:{label:'Đang tiến bộ',icon:'trend'},good:{label:'Vững',icon:'check'}};
-const tierPill=v=>{const t=tier(v);return `<span class="pill ${t}">${ic(TIER[t].icon,14)}${TIER[t].label}</span>`};
-const bar=(v,cls,label)=>`<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct(v)}" aria-label="${label}"><span class="${cls||''}" style="width:${pct(v)}%"></span></div>`;
-const NAV=[
- ['',[['dashboard','Tổng quan']]],
- ['',[['overview','Thư mục học tập']]],
- ['Bài tập & Chấm điểm',[['calendar','Lịch & việc cần làm'],['assignments','Bài tập & kiểm tra'],['grading','Chấm điểm & Kết quả']]],
- ['Đánh giá học tập',[['report','Báo cáo tiến bộ'],['mastery','Mức độ nắm vững'],['gaps','Lỗ hổng kiến thức'],['recommend','Gợi ý học tập']]],
- ['Quản lý',[['classes','Lớp học phụ trách'],['students','Học sinh'],['questions','Ngân hàng câu hỏi'],['data','Nhập / xuất dữ liệu']]]
-];
-/* Các trang độc lập (không nằm trong thư mục Chủ đề > Bài học) */
-const navIcon={assignments:'navAsg',grading:'navGrade',report:'trend',data:'overview',questions:'questionBank',assessments:'exam'};
-const STANDALONE_PAGES=['dashboard','calendar','report','data','classes','students','questions','assignments','grading','mastery','gaps','recommend'];
-const TITLES={dashboard:'Tổng quan',calendar:'Lịch & việc cần làm',report:'Báo cáo tiến bộ',data:'Nhập / xuất dữ liệu',overview:'Thư mục học tập',classes:'Lớp học phụ trách',students:'Học sinh',questions:'Ngân hàng câu hỏi',lessons:'Bài học và mục tiêu',assignments:'Bài tập & kiểm tra',grading:'Chấm điểm & Kết quả',assessments:'Bài tập',mastery:'Mức độ nắm vững',gaps:'Lỗ hổng kiến thức',recommend:'Gợi ý học tập'};
-const title=()=>{if(role==='S'&&page==='lessons'&&typeof stuLessonView!=='undefined'&&stuLessonView){const c=classes.find(x=>x.id===stuLessonView.cid),l=c&&c.lessonsData[stuLessonView.li];if(l)return l.name}return role==='T'&&!STANDALONE_PAGES.includes(page)?folderTitle():((role==='S'&&STT[page])||TITLES[page])};
-function brandLogoHtml(){return `<div class='logo' aria-label='EducMind'><span class='logo-mark' aria-hidden='true'><svg viewBox='0 0 48 48' fill='none' xmlns='http://www.w3.org/2000/svg'><path d='M8.5 15.8c5.5-2.1 10.7-1.1 15.5 2.8 4.8-3.9 10-4.9 15.5-2.8v17.1c-5.5-2.1-10.7-1.1-15.5 2.8-4.8-3.9-10-4.9-15.5-2.8V15.8Z' fill='rgba(255,255,255,.16)' stroke='white' stroke-width='2.2' stroke-linejoin='round'/><path d='M24 18.6v17' stroke='white' stroke-width='2' stroke-linecap='round'/><path d='M13.8 22c2.9-.5 5.3.1 7.5 1.5M13.8 27.2c2.9-.5 5.3.1 7.5 1.5M34.2 22c-2.9-.5-5.3.1-7.5 1.5M34.2 27.2c-2.9-.5-5.3.1-7.5 1.5' stroke='white' stroke-width='1.7' stroke-linecap='round'/><path d='M34.6 7.6v5.8M31.7 10.5h5.8M40.5 15.2v3.6m-1.8-1.8h3.6' stroke='white' stroke-width='1.8' stroke-linecap='round'/></svg></span><span class='logo-word'><strong>Educ</strong><i>Mind</i></span></div>`}
+
+try {
+  localStorage.removeItem('educmind.last-role-badge.v1');
+} catch (error) {
+  console.warn('Không xóa được vai trò đã lưu trước đây trên thiết bị:', error);
+}
+
+function brandRoleBadgeHtml(roleBadge = '', extraClass = '') {
+  const role = roleBadge === 'GV' ? 'teacher' : roleBadge === 'HS' ? 'student' : roleBadge === 'QT' ? 'admin' : '';
+  const roleLabel = roleBadge === 'GV' ? 'Giáo viên' : roleBadge === 'HS' ? 'Học sinh' : roleBadge === 'QT' ? 'Quản trị viên' : '';
+  if (!role) return '';
+  const online = !!(logged && sess?.backend);
+  const classes = ['logo-role-badge', extraClass, `logo-${role}`, online ? 'is-online' : ''].filter(Boolean).join(' ');
+  const statusLabel = online ? '; Trực tuyến' : '';
+  return `<span class="${classes}" aria-label="Vai trò: ${roleLabel}${statusLabel}" title="${roleLabel}${online ? ' · Trực tuyến' : ''}">${roleBadge}</span>`;
+}
+
+function brandLogoHtml(roleBadge = '', badgeClass = '') {
+  const role = roleBadge === 'GV' ? 'teacher' : roleBadge === 'HS' ? 'student' : '';
+  const badge = brandRoleBadgeHtml(roleBadge, badgeClass);
+  return `<div class="logo${role ? ` logo-${role}` : ''}" aria-label="EducMind"><span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8.5 15.8c5.5-2.1 10.7-1.1 15.5 2.8 4.8-3.9 10-4.9 15.5-2.8v17.1c-5.5-2.1-10.7-1.1-15.5 2.8-4.8-3.9-10-4.9-15.5-2.8V15.8Z" fill="rgba(255,255,255,.16)" stroke="white" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 18.6v17" stroke="white" stroke-width="2" stroke-linecap="round"/><path d="M13.8 22c2.9-.5 5.3.1 7.5 1.5M13.8 27.2c2.9-.5 5.3.1 7.5 1.5M34.2 22c-2.9-.5-5.3.1-7.5 1.5M34.2 27.2c-2.9-.5-5.3.1-7.5 1.5" stroke="white" stroke-width="1.7" stroke-linecap="round"/><path d="M34.6 7.6v5.8M31.7 10.5h5.8M40.5 15.2v3.6m-1.8-1.8h3.6" stroke="white" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="logo-word"><strong>Educ</strong><i>Mind</i></span>${badge}</div>`;
+}

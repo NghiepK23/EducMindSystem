@@ -23,3 +23,5 @@ js/00-environment.local.js
 # Nhật ký
 *.log
 .vscode/
+#Cải thiện UI not slop-anything
+/.unslop-anything/

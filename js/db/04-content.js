@@ -10,24 +10,41 @@ async function dbLoadContent() {
   const objectives = await dbCallIn(EducMindDB.listObjectives, live.map((l) => l.id));
   return { topics, lessons: live, objectives, resources };
 }
-/* Thùng rác của lớp: chủ đề / bài học / bài tập / câu hỏi đã xóa mềm, chờ khôi phục. */
-async function dbLoadTrash() {
-  if (!DB.course) return { trash: [] };
-  const [topics, lessons, assignments, questions] = await Promise.all([
-    dbCall(EducMindDB.listDeletedTopics(DB.course.id)), dbCall(EducMindDB.listDeletedLessons(DB.course.id)),
-    dbCall(EducMindDB.listDeletedAssignments(DB.course.id)), dbCall(EducMindDB.listDeletedQuestions(DB.course.id)),
-  ]);
-  return { trash: [
-    ...topics.map((x) => ({ ...x, type: 'topic', label: 'Chủ đề' })),
-    ...lessons.map((x) => ({ ...x, type: 'lesson', label: 'Bài học' })),
-    ...assignments.map((x) => ({ ...x, type: 'assignment', label: 'Bài tập' })),
-    ...questions.map((x) => ({ ...x, type: 'question', label: 'Câu hỏi', title: x.content })),
-  ] };
+async function dbLoadStudentLessonUnlockStates() {
+  if (dbIsTeacher() || !DB.course) return {};
+  try {
+    const rows = await dbCall(EducMindDB.getStudentLessonUnlockStates(DB.course.id));
+    return Object.fromEntries(rows.map((row) => [row.lesson_id, row]));
+  } catch (e) {
+    const raw = String(e.raw && e.raw.message || e.message || '');
+    if (/student_course_lesson_unlock_states/i.test(raw) && /(?:could not find the function|schema cache)/i.test(raw)) {
+      throw new Error("Cơ sở dữ liệu chưa có hàm mở bài học cho học sinh. Hãy áp dụng migration 20261207100000_unlock_lessons_from_assignment_results.sql trong Supabase rồi tải lại trang. Nếu migration đã áp dụng, chạy lệnh SQL NOTIFY pgrst, 'reload schema';");
+    }
+    throw e;
+  }
 }
 /* Dung lượng tệp dạng dễ đọc: 1,2 MB / 340 KB. */
 const dbFileSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
-/* Nhãn mục tiêu: "LO1 · Nhận biết mạng LAN" */
-const dbObjLabel = (o) => (o ? `${h(o.code)} · ${h(o.description)}` : 'Mục tiêu đã xóa');
+function dbObjectiveCodeNumber(value) {
+  const match = /^LO(0?[1-9]|[12][0-9]|30)$/i.exec(String(value ?? '').trim());
+  return match ? Number(match[1]) : null;
+}
+function dbFormatObjectiveCode(value) {
+  const number = dbObjectiveCodeNumber(value);
+  return number == null ? String(value ?? '') : 'LO' + String(number).padStart(2, '0');
+}
+function dbNormalizeObjectiveCode(value) {
+  const number = dbObjectiveCodeNumber(value);
+  if (number == null) throw new Error('Mã mục tiêu phải có định dạng từ LO01 đến LO30.');
+  return 'LO' + String(number).padStart(2, '0');
+}
+function dbNormalizeObjectiveCodeInput(input) {
+  if (!input) return;
+  const number = dbObjectiveCodeNumber(input.value);
+  if (number != null) input.value = 'LO' + String(number).padStart(2, '0');
+}
+/* Nhãn mục tiêu: "LO01 · Nhận biết mạng LAN" */
+const dbObjLabel = (o) => (o ? `${h(dbFormatObjectiveCode(o.code))} · ${h(o.description)}` : 'Mục tiêu đã xóa');
 /* Danh sách ô chọn mục tiêu, nhóm theo bài học. name là tên trường của biểu mẫu, picked là tập mã mục tiêu đang chọn.
    opts.fold = true: mỗi bài học là một khối thu gọn có đếm số đã chọn; opts.open = mã bài học được mở sẵn. */
 function dbObjectivePicker(content, name, picked, onlyLesson, opts) {
@@ -69,25 +86,16 @@ DB_PAGES.content = {
     return dbContentRootView(d, lessonsBy, objBy);
   },
 };
-DB_PAGES.trash = {
-  title: 'Thùng rác',
-  sub: 'Khôi phục mục đã xóa hoặc xem dữ liệu liên quan trước khi xóa vĩnh viễn.',
-  async load() {
-    if (!dbIsTeacher()) throw new Error('Thùng rác chỉ dành cho giáo viên.');
-    return dbLoadTrash();
-  },
-  view: dbTrashPanel,
-};
-
 function dbContentRootView(d, lessonsBy, objBy) {
   const cards = d.topics.map((t, i) => {
     const lessons = lessonsBy[t.id] || [];
     const objectiveCount = lessons.reduce((n, l) => n + (objBy[l.id] || []).length, 0);
     const lessonRows = lessons.map((l) => dbContentLessonRow(l, objBy, t.id)).join('');
-    return `<details class="topic-folder" data-sort-item data-id="${h(t.id)}">
-      <summary><span class="topic-mark">${String(i + 1).padStart(2, '0')}</span><span class="topic-title">${h(t.title)}<small class="muted">${lessons.length} bài học · ${objectiveCount} mục tiêu</small></span>
+    return `<details class="topic-folder" data-sort-item data-id="${h(t.id)}" data-search="${h(dbSearchKey(t.title))}">
+      <summary><span class="topic-mark">${String(i + 1).padStart(2, '0')}</span><span class="topic-title">${h(t.title)}<small class="muted">${objectiveCount} mục tiêu</small></span>
         <span class="topic-actions">
           ${dbContentSortHandle('topic', t.id, t.title)}
+          ${dbStatusPill(t.status)}
           <span class="pill plain">${lessons.length} bài học</span>
           <button type="button" class="topic-icon-btn" data-act="openContentTopic" data-id="${h(t.id)}" aria-label="Mở chủ đề ${h(t.title)} để thêm bài học" title="Thêm bài học">${ic('plus', 16)}</button>
           <button type="button" class="topic-icon-btn" data-act="editTopic" data-id="${h(t.id)}" aria-label="Sửa chủ đề ${h(t.title)}" title="Sửa chủ đề">${ic('edit', 16)}</button>
@@ -97,21 +105,53 @@ function dbContentRootView(d, lessonsBy, objBy) {
       <div class="topic-lessons" data-sort-scope="lessons" data-topic-id="${h(t.id)}">${lessonRows || '<div class="folder-empty">Chưa có bài học trong chủ đề này.</div>'}</div>
     </details>`;
   }).join('');
+  const search = d.topics.length ? `<div class="db-filter-bar db-content-search" role="search" aria-label="Tìm kiếm thư mục học tập">
+      <label class="sr" for="db-content-search">Tìm chủ đề, bài học hoặc mục tiêu</label>
+      <input id="db-content-search" type="search" data-input="filterContentTopics" placeholder="Tìm chủ đề, bài học hoặc mục tiêu">
+    </div><span class="sr" id="db-content-filter-count" role="status"></span>` : '';
   return `<section class="panel" aria-labelledby="db-h-topic">
-    <div class="row between db-folder-heading"><div><h2 id="db-h-topic">Chủ đề học tập</h2><p class="lead">${d.topics.length ? d.topics.length + ' chủ đề · ' + d.lessons.length + ' bài học · ' + d.objectives.length + ' mục tiêu' : 'Lớp chưa có nội dung. Bắt đầu bằng cách tạo chủ đề đầu tiên.'}</p></div>
-      <details class="db-topic-create"><summary class="btn">${ic('plus', 16)}Tạo chủ đề</summary>
+    <div class="row between db-folder-heading"><div><h2 id="db-h-topic">Chủ đề học tập</h2></div>
+      <details class="db-topic-create"><summary class="btn icon-only" aria-label="Tạo chủ đề" title="Tạo chủ đề">${ic('plus', 18)}<span class="sr">Tạo chủ đề</span></summary>
         <form data-act="createTopic" class="db-form-row" novalidate>
-          ${dbField('Tên chủ đề mới', 'db-new-topic', `<input id="db-new-topic" name="title" maxlength="200" placeholder="Ví dụ: Mạng máy tính" required>`)}
-          <button type="submit" class="btn">${ic('plus', 16)}Thêm</button>${dbFormError()}
+          ${dbField('Tên chủ đề mới', 'db-new-topic', `<input id="db-new-topic" name="title" maxlength="200" placeholder="Ví dụ: Mạng máy tính" data-input="topicTitleInput" aria-describedby="db-new-topic-error" required><div id="db-new-topic-error" class="db-inline-field-error" role="status" aria-live="polite" hidden></div>`)}
+          <button type="submit" class="btn icon-only" aria-label="Thêm" title="Thêm">${ic('plus', 18)}<span class="sr">Thêm</span></button>${dbFormError()}
         </form>
       </details>
     </div>
-    <div class="db-topic-list" data-sort-scope="topics" aria-label="Danh sách chủ đề">${cards || `<div class="folder-empty">Chưa có chủ đề. Tạo chủ đề để bắt đầu xây dựng nội dung.</div>`}</div>
-    <details class="db-content-settings"><summary>Cài đặt học tập</summary>
-      <label class="db-check db-seq-toggle"><input type="checkbox" data-change="toggleSequential" ${DB.course && DB.course.sequential_unlock ? 'checked' : ''}> Mở bài học tuần tự: học sinh chỉ mở được bài sau khi nắm vững (mặc định ≥ 0,8) mọi mục tiêu của bài trước</label>
-    </details>
+    ${search}
+    <div class="db-topic-list" id="db-content-topic-list" data-sort-scope="topics" aria-label="Danh sách chủ đề">${cards || `<div class="folder-empty">Chưa có chủ đề. Tạo chủ đề để bắt đầu xây dựng nội dung.</div>`}</div>
+    ${d.topics.length ? '<div class="folder-empty db-content-filter-empty" id="db-content-filter-empty" hidden>Không tìm thấy chủ đề, bài học hoặc mục tiêu phù hợp.</div>' : ''}
   </section>`;
 }
+DB_ACT.filterContentTopics = () => {
+  const input = document.getElementById('db-content-search'), list = document.getElementById('db-content-topic-list');
+  if (!input || !list) return;
+  const query = dbSearchKey(input.value).trim();
+  const topics = [...list.querySelectorAll('.topic-folder[data-search]')];
+  let visible = 0;
+  topics.forEach((topic) => {
+    if (query && topic.dataset.searchOpen == null) topic.dataset.searchOpen = String(topic.open);
+    const topicMatches = !query || topic.dataset.search.includes(query);
+    const lessons = [...topic.querySelectorAll('.topic-lessons > .db-sortable-lesson-row')];
+    let lessonMatches = false;
+    lessons.forEach((lesson) => {
+      const matches = !query || lesson.dataset.search.includes(query);
+      lesson.hidden = !!query && !topicMatches && !matches;
+      if (query && !topicMatches && matches) lessonMatches = true;
+    });
+    topic.hidden = !!query && !topicMatches && !lessonMatches;
+    if (query && lessonMatches) topic.open = true;
+    if (!query && topic.dataset.searchOpen != null) {
+      topic.open = topic.dataset.searchOpen === 'true';
+      delete topic.dataset.searchOpen;
+    }
+    if (!topic.hidden) visible++;
+  });
+  const count = document.getElementById('db-content-filter-count');
+  if (count) count.textContent = `Đang hiển thị ${visible}/${topics.length} chủ đề`;
+  const empty = document.getElementById('db-content-filter-empty');
+  if (empty) empty.hidden = visible > 0;
+};
 
 function dbContentSortHandle(kind, id, title) {
   if (!dbIsTeacher()) return '';
@@ -121,10 +161,11 @@ function dbContentSortHandle(kind, id, title) {
 
 function dbContentLessonRow(lesson, objBy, topicId) {
   const objectiveCount = (objBy[lesson.id] || []).length;
-  return `<div class="db-sortable-lesson-row" data-sort-item data-id="${h(lesson.id)}">
+  const searchable = dbSearchKey([lesson.title, ...(objBy[lesson.id] || []).flatMap((objective) => [dbFormatObjectiveCode(objective.code), objective.description])].join(' '));
+  return `<div class="db-sortable-lesson-row" data-sort-item data-id="${h(lesson.id)}" data-search="${h(searchable)}">
     ${dbContentSortHandle('lesson', lesson.id, lesson.title)}
     <button type="button" class="folder-lesson-row" data-act="openContentLesson" data-id="${h(lesson.id)}" data-topic-id="${h(topicId)}">
-      <span class="lesson-name"><b>${h(lesson.title)}</b><small>${objectiveCount} mục tiêu cần đạt · ${h(lesson.status === 'PUBLISHED' ? 'Đã xuất bản' : 'Bản nháp')}</small></span>${ic('arrow', 17)}
+      <span class="lesson-name"><b>${h(lesson.title)}</b><small>${objectiveCount} mục tiêu cần đạt</small></span>${ic('arrow', 17)}
     </button>
   </div>`;
 }
@@ -140,16 +181,16 @@ function dbContentTopicView(d, topic, lessons, objBy) {
       </div>
       <div class="topic-lessons" data-sort-scope="lessons" data-topic-id="${h(topic.id)}">${rows || `<div class="folder-empty">Chủ đề chưa có bài học. Thêm bài học bên dưới để bắt đầu.</div>`}</div>
       <form data-act="createLesson" data-topic="${h(topic.id)}" class="db-form-row db-add-row" novalidate>
-        ${dbField('Tên bài học mới', 'db-nl-' + h(topic.id), `<input id="db-nl-${h(topic.id)}" name="title" maxlength="200" placeholder="Nhập tên bài học" required>`)}
-        <button type="submit" class="btn light">${ic('plus', 16)}Thêm bài học</button>${dbFormError()}
+        ${dbField('Tên bài học mới', 'db-nl-' + h(topic.id), `<input id="db-nl-${h(topic.id)}" name="title" maxlength="200" placeholder="Nhập tên bài học" data-input="lessonTitleInput" aria-describedby="db-nl-${h(topic.id)}-error" required><div id="db-nl-${h(topic.id)}-error" class="db-inline-field-error" role="status" aria-live="polite" hidden></div>`)}
+        <button type="submit" class="btn light icon-only" aria-label="Thêm bài học" title="Thêm bài học">${ic('plus', 18)}<span class="sr">Thêm bài học</span></button>${dbFormError()}
       </form>
     </section>
   </div>`;
 }
 
 function dbContentLessonView(d, topic, lesson, objectives) {
-  const tab = DB.arg.tab === 'resources' ? 'resources' : 'objectives';
-  const tabs = `<div class="folder-tabs split-2" role="tablist" aria-label="Nội dung bài học">
+  const tab = dbUiTab('selectContentTab', DB.arg.tab, true) === 'resources' ? 'resources' : 'objectives';
+  const tabs = `<div class="folder-tabs split-2 db-settings-tabs db-progress-tabs" role="tablist" aria-label="Nội dung bài học">
     <button type="button" role="tab" aria-selected="${tab === 'objectives'}" data-act="selectContentTab" data-tab="objectives">${ic('target', 16)}<span>Mục tiêu</span></button>
     <button type="button" role="tab" aria-selected="${tab === 'resources'}" data-act="selectContentTab" data-tab="resources">${ic('file', 16)}<span>Tài liệu</span></button>
   </div>`;
@@ -159,7 +200,7 @@ function dbContentLessonView(d, topic, lesson, objectives) {
     <nav class="folder-crumb" aria-label="Đường dẫn"><button type="button" data-act="openContentRoot">Thư mục nội dung</button><span aria-hidden="true">›</span><button type="button" data-act="openContentTopic" data-id="${h(topic.id)}">${h(topic.title)}</button><span aria-hidden="true">›</span><b>${h(lesson.title)}</b></nav>
     <section class="panel lesson-workspace">
       <div class="lesson-workspace-head">
-        <div class="row between"><div><h2>${h(lesson.title)}</h2><p class="lead">${dbStatusPill(lesson.status)} · ${h(topic.title)}</p>${lesson.description ? `<p class="muted">${h(lesson.description)}</p>` : ''}</div>
+        <div class="row between"><div><h2>${h(lesson.title)}</h2><p class="lead">${dbStatusPill(lesson.status)}</p>${lesson.description ? `<p class="muted">${h(lesson.description)}</p>` : ''}</div>
           <div class="row">${dbBtn(published ? 'Gỡ xuất bản' : 'Xuất bản', 'toggleLesson', { id: lesson.id }, published ? 'light mini' : 'mini')}${dbBtn('Sửa bài học', 'editLesson', { id: lesson.id }, 'light mini')}${dbBtn('Xóa', 'deleteLesson', { id: lesson.id }, 'light mini danger-soft')}</div>
         </div>${tabs}
       </div>
@@ -169,14 +210,14 @@ function dbContentLessonView(d, topic, lesson, objectives) {
 }
 
 function dbLessonObjectives(lesson, objectives) {
-  const rows = objectives.map((o) => `<li><span class="db-obj-code">${h(o.code)}</span><span class="db-obj-text">${h(o.description)}</span>
+  const rows = objectives.map((o) => `<li><span class="db-obj-code">${h(dbFormatObjectiveCode(o.code))}</span><span class="db-obj-text">${h(o.description)}</span>
     <span class="row">${dbBtn('Sửa', 'editObjective', { id: o.id }, 'light mini')}${dbBtn('Xóa', 'deleteObjective', { id: o.id }, 'light mini danger-soft')}</span></li>`).join('');
   return `<section class="panel">
-    <div class="row between"><div><h3>Mục tiêu cần đạt</h3><p class="lead">Mục tiêu được dùng để gắn câu hỏi và theo dõi mức độ nắm vững.</p></div><span class="row">${dbBtn('Nhập nhanh từ giáo án', 'importObjectives', { lesson: lesson.id }, 'light mini')}<span class="pill plain">${objectives.length} mục tiêu</span></span></div>
+    <div class="row between"><h3>Mục tiêu cần đạt</h3><span class="row"><button type="button" class="btn light icon-only" data-act="importObjectives" data-lesson="${h(lesson.id)}" aria-label="Nhập nhanh từ giáo án" title="Nhập nhanh từ giáo án">${ic('upload', 18)}<span class="sr">Nhập nhanh từ giáo án</span></button><span class="pill plain">${objectives.length} mục tiêu</span></span></div>
     <form data-act="createObjective" data-lesson="${h(lesson.id)}" class="db-form-row db-add-row" novalidate>
-      ${dbField('Mã', 'db-oc-' + h(lesson.id), `<input id="db-oc-${h(lesson.id)}" name="code" maxlength="20" value="${h(dbNextObjectiveCode(objectives))}" class="db-input-code" required>`)}
+      ${dbField('Mã', 'db-oc-' + h(lesson.id), `<input id="db-oc-${h(lesson.id)}" name="code" maxlength="4" value="${h(dbNextObjectiveCode(objectives))}" class="db-input-code" autocapitalize="characters" onblur="dbNormalizeObjectiveCodeInput(this)" required>`)}
       ${dbField('Mục tiêu mới', 'db-od-' + h(lesson.id), `<input id="db-od-${h(lesson.id)}" name="description" maxlength="500" placeholder="Nhập điều học sinh cần đạt" required>`)}
-      <button type="submit" class="btn light">${ic('plus', 16)}Thêm mục tiêu</button>${dbFormError()}
+      <button type="submit" class="btn light icon-only" aria-label="Thêm mục tiêu" title="Thêm mục tiêu">${ic('plus', 18)}<span class="sr">Thêm mục tiêu</span></button>${dbFormError()}
     </form>
     ${rows ? `<ul class="db-objectives">${rows}</ul>` : `<div class="folder-empty">Chưa có mục tiêu cho bài học này.</div>`}
   </section>`;
@@ -213,14 +254,14 @@ function dbYoutubeId(url) {
 }
 /* Thân hộp thoại xem trước cho tệp đã có URL (đã ký) hoặc không xem trước được. */
 function dbPreviewBody(kind, url, name, dlAct, path) {
-  const dl = dbBtn('Tải xuống', dlAct, { path, name }, 'light');
+  const dl = dbBtn('Tải xuống', dlAct, { path, name }, 'light mini');
   const cap = `<p class="muted">${h(name)}</p>`;
   if (kind === 'image') return `<div class="db-preview"><img src="${h(url)}" alt="${h(name)}">${cap}<div class="row">${dl}</div></div>`;
   if (kind === 'pdf') return `<div class="db-preview"><iframe class="db-preview-frame" src="${h(url)}" title="${h(name)}"></iframe>${cap}<div class="row">${dl}</div></div>`;
-  if (kind === 'video') return `<div class="db-preview"><video class="db-preview-media" controls src="${h(url)}"></video>${cap}<p class="muted">Nếu trình duyệt không phát được định dạng này, hãy tải xuống và mở bằng phần mềm máy tính.</p><div class="row">${dl}</div></div>`;
+  if (kind === 'video') return `<div class="db-preview"><video class="db-preview-media" controls src="${h(url)}"></video>${cap}<div class="row">${dbInfo('Nếu trình duyệt không phát được định dạng này, hãy tải xuống và mở bằng phần mềm máy tính.', 'Trợ giúp phát video')}${dl}</div></div>`;
   if (kind === 'audio') return `<div class="db-preview"><audio class="db-preview-media" controls src="${h(url)}"></audio>${cap}<div class="row">${dl}</div></div>`;
   if (kind === 'code') return `<div class="db-preview"><pre class="db-preview-code" id="db-preview-code">Đang tải nội dung tệp…</pre>${cap}<div class="row">${dl}</div></div>`;
-  return `<div class="db-preview"><div class="db-link-card">${ic('overview', 18)}<div><b>Không xem trước được tệp này</b><div class="muted">Định dạng Word / Excel / PowerPoint và một số tệp khác không xem trực tiếp được trong trình duyệt. Bấm “Tải xuống” rồi mở bằng phần mềm máy tính.</div></div></div><div class="row">${dl}</div></div>`;
+  return `<div class="db-preview"><div class="db-link-card">${ic('overview', 18)}<div><b>Không xem trước được tệp này</b></div></div><div class="row">${dbInfo('Định dạng Word / Excel / PowerPoint và một số tệp khác không xem trực tiếp được trong trình duyệt. Bấm “Tải xuống” rồi mở bằng phần mềm máy tính.', 'Trợ giúp xem trước tệp')}${dl}</div></div>`;
 }
 function dbPreviewFillCode(url) {
   fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status)))).then((t) => {
@@ -248,51 +289,25 @@ function dbLessonResources(l, resources) {
   </li>`;
   }).join('');
   return `<div class="db-files"><span class="db-label">Tài liệu${dbIsTeacher() ? '' : ' của bài học'}</span>
-    ${dbIsTeacher() ? `<form data-act="uploadResource" data-lesson="${h(l.id)}" class="db-form-row db-add-row" novalidate>
+    ${dbIsTeacher() ? `<form data-act="uploadResource" data-lesson="${h(l.id)}" class="db-form-row db-add-row db-resource-upload-form" novalidate>
       <input type="file" id="db-rf-${h(l.id)}" name="file" class="db-input-file" aria-label="Chọn tệp tài liệu cho bài học ${h(l.title)}">
-      <button type="submit" class="btn light">Tải tài liệu lên</button><span class="muted">Mọi định dạng (doc, xlsx, pptx, tệp code, video, âm thanh…), tối đa 50 MB.</span>${dbFormError()}
+      <button type="submit" class="btn light icon-only" aria-label="Tải tài liệu lên" title="Tải tài liệu lên">${ic('upload', 18)}<span class="sr">Tải tài liệu lên</span></button>${dbInfo('Hỗ trợ mọi định dạng (doc, xlsx, pptx, tệp code, video, âm thanh…), tối đa 50 MB.', 'Định dạng và dung lượng tệp')}${dbFormError()}
     </form>
     <form data-act="addResourceLink" data-lesson="${h(l.id)}" class="db-form-row db-add-row" novalidate>
       ${dbField('Thêm liên kết (YouTube, Canva, trang web…)', 'db-rl-' + h(l.id), `<input id="db-rl-${h(l.id)}" name="url" type="url" placeholder="https://…" required>`)}
       ${dbField('Tên hiển thị', 'db-rlt-' + h(l.id), `<input id="db-rlt-${h(l.id)}" name="title" maxlength="200" placeholder="Để trống = tự đặt tên">`)}
-      <button type="submit" class="btn light">Thêm liên kết</button>${dbFormError()}
+      <button type="submit" class="btn light icon-only" aria-label="Thêm liên kết" title="Thêm liên kết">${ic('plus', 18)}<span class="sr">Thêm liên kết</span></button>${dbFormError()}
     </form>` : ''}
     ${items ? `<ul class="db-filelist">${items}</ul>` : '<p class="muted">Chưa có tài liệu nào.</p>'}
   </div>`;
 }
-/* Thùng rác của lớp (chỉ giáo viên): mục đã xóa mềm, bấm Khôi phục để đưa trở lại. */
-function dbTrashPanel(d) {
-  const list = d.trash || [];
-  const rows = list.map((x) => `<tr data-trash-row data-trash-type="${h(x.type)}" data-trash-search="${h(`${x.title || ''} ${x.label}`.toLowerCase())}">
-    <th scope="row">${h(String(x.title || '').slice(0, 90))}</th>
-    <td>${x.label}</td>
-    <td>${dbDateTime(x.deleted_at)}</td>
-    <td class="db-cell-actions">${dbBtn('Khôi phục', 'restoreItem', { id: x.id }, 'mini')}${dbBtn('Xóa vĩnh viễn', 'deleteTrashItem', { id: x.id }, 'light mini danger-soft')}</td>
-  </tr>`);
-  const typeOptions = [...new Set(list.map((x) => x.type))].map((type) => {
-    const item = list.find((x) => x.type === type);
-    return `<option value="${h(type)}">${h(item.label)}</option>`;
-  }).join('');
-  return `
-  <section class="panel" aria-labelledby="db-h-trash">
-    <div class="row between"><div><h2 id="db-h-trash">Thùng rác</h2><p class="lead"><span id="db-trash-count" aria-live="polite">${list.length}</span> mục · Lớp đã lưu trữ được khôi phục ở trang “Lớp học phụ trách”.</p></div>
-      ${list.length ? `<div class="row">${dbBtn('Khôi phục tất cả', 'restoreAllTrash', {}, 'light mini')}${dbBtn('Xóa sạch thùng rác', 'deleteAllTrash', {}, 'light mini danger-soft')}</div>` : ''}
-    </div>
-    ${list.length ? `<div class="row db-filter">
-      <label class="sr" for="db-trash-search">Tìm trong thùng rác</label><input id="db-trash-search" type="search" placeholder="Tìm theo tên mục" data-input="filterTrash">
-      <label class="sr" for="db-trash-type">Lọc theo loại</label><select id="db-trash-type" data-change="filterTrash"><option value="">Mọi loại</option>${typeOptions}</select>
-      ${dbBtn('Xóa bộ lọc', 'clearTrashFilters', {}, 'light mini')}
-    </div>` : ''}
-    ${rows.length ? dbTable(['Mục', 'Loại', 'Đã xóa lúc', '<span class="sr">Thao tác</span>'], [...rows, '<tr class="db-trash-no-results" hidden><td colspan="4">Không tìm thấy mục phù hợp.</td></tr>'], 'Mục đã xóa') : dbEmpty('Thùng rác trống.')}
-  </section>`;
-}
-
-/* Mã gợi ý cho mục tiêu tiếp theo của bài học: LO1, LO2, … (mã không trùng trong cùng một bài học). */
+/* Mã mục tiêu được dùng chung bởi bài học và các bài tập thuộc bài học đó. */
 function dbNextObjectiveCode(objectives) {
-  const used = new Set(objectives.map((o) => o.code));
-  let n = objectives.length + 1;
-  while (used.has('LO' + n)) n++;
-  return 'LO' + n;
+  const used = new Set((objectives || []).map((o) => dbObjectiveCodeNumber(o.code)).filter((n) => n != null));
+  for (let n = 1; n <= 30; n++) {
+    if (!used.has(n)) return 'LO' + String(n).padStart(2, '0');
+  }
+  return '';
 }
 const dbNextOrder = (list) => list.reduce((m, x) => Math.max(m, x.display_order || 0), 0) + 1;
 
@@ -533,13 +548,45 @@ app.addEventListener('keydown', (ev) => {
   dbRequestContentOrder(scope, handle.dataset.sortKind, dbContentSortChildren(scope).map((child) => child.dataset.id), handle);
 });
 
-DB_ACT.openContentRoot = () => { DB.arg = {}; render(); };
-DB_ACT.openContentTopic = (el) => { DB.arg = { topicId: el.dataset.id }; render(); };
-DB_ACT.openContentLesson = (el) => { DB.arg = { topicId: el.dataset.topicId, lessonId: el.dataset.id }; render(); };
-DB_ACT.selectContentTab = (el) => { DB.arg = { ...DB.arg, tab: el.dataset.tab }; render(); };
+DB_ACT.openContentRoot = () => { DB.arg = {}; dbReplaceRouteLocation(); render(); };
+DB_ACT.openContentTopic = (el) => { DB.arg = { topicId: el.dataset.id }; dbReplaceRouteLocation(); render(); };
+DB_ACT.openContentLesson = (el) => {
+  DB.arg = { topicId: el.dataset.topicId, lessonId: el.dataset.id };
+  dbReplaceRouteLocation();
+  render();
+};
+DB_ACT.openStudentLesson = (el) => {
+  DB.arg = { topicId: el.dataset.topicId, lessonId: el.dataset.id };
+  dbReplaceRouteLocation();
+  render();
+};
+DB_ACT.selectContentTab = (el) => {
+  DB.arg = { ...DB.arg, tab: el.dataset.tab };
+  dbReplaceRouteLocation();
+  render();
+};
 
+DB_ACT.topicTitleInput = (input) => {
+  const error = input.closest('.field')?.querySelector('.db-inline-field-error');
+  if (!error) return;
+  const duplicate = dbHasDuplicateTitle(DB.data?.topics, input.value, input.dataset.excludeId || '');
+  error.textContent = duplicate ? 'Tên chủ đề này đã tồn tại trong lớp đang quản lý. Hãy chọn tên khác.' : '';
+  error.hidden = !duplicate;
+  if (duplicate) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
+};
+DB_ACT.lessonTitleInput = (input) => {
+  const error = input.closest('.field')?.querySelector('.db-inline-field-error');
+  if (!error) return;
+  const duplicate = dbHasDuplicateTitle(DB.data?.lessons, input.value, input.dataset.excludeId || '');
+  error.textContent = duplicate ? 'Tên bài học này đã tồn tại trong lớp đang quản lý. Hãy chọn tên khác.' : '';
+  error.hidden = !duplicate;
+  if (duplicate) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
+};
 DB_ACT.createTopic = (form) => dbRun(form, async (v) => {
   if (!v.title) throw new Error('Nhập tên chủ đề.');
+  dbEnsureUniqueTitle(DB.data.topics, v.title, 'chủ đề');
   const course = await dbEnsureCourse();
   await dbCall(EducMindDB.createTopic({ course_id: course.id, title: v.title, display_order: dbNextOrder(DB.data.topics || []) }));
 }, 'Đã thêm chủ đề (bản nháp).');
@@ -548,21 +595,15 @@ DB_ACT.toggleTopic = (el) => dbRun(el, async () => {
   await dbCall(EducMindDB.updateTopic(t.id, { status: t.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED' }));
   toast(t.status === 'PUBLISHED' ? 'Đã gỡ xuất bản chủ đề.' : 'Đã xuất bản chủ đề.');
 });
-/* Bật/tắt mở bài học tuần tự cho khóa học của lớp đang chọn. */
-DB_ACT.toggleSequential = (el) => dbRun(el, async () => {
-  const course = await dbEnsureCourse();
-  await dbCall(EducMindDB.updateCourse(course.id, { sequential_unlock: el.checked }));
-  DB.course.sequential_unlock = el.checked;
-  toast(el.checked ? 'Đã bật mở bài học tuần tự.' : 'Đã tắt mở bài học tuần tự.');
-});
 DB_ACT.editTopic = (el) => {
   const t = DB.data.topics.find((x) => x.id === el.dataset.id);
   dbOpenDialog({
     title: 'Sửa chủ đề', okLabel: 'Lưu thay đổi',
-    body: dbField('Tên chủ đề', 'db-et-title', `<input id="db-et-title" name="title" maxlength="200" value="${h(t.title)}" required>`)
+    body: dbField('Tên chủ đề', 'db-et-title', `<input id="db-et-title" name="title" maxlength="200" value="${h(t.title)}" data-input="topicTitleInput" data-exclude-id="${h(t.id)}" aria-describedby="db-et-title-error" required><div id="db-et-title-error" class="db-inline-field-error" role="status" aria-live="polite" hidden></div>`)
       + dbField('Mô tả', 'db-et-desc', `<textarea id="db-et-desc" name="description" rows="3" maxlength="1000">${h(t.description)}</textarea>`),
     onOk: async (v) => {
       if (!v.title) throw new Error('Nhập tên chủ đề.');
+      dbEnsureUniqueTitle(DB.data.topics, v.title, 'chủ đề', t.id);
       await dbCall(EducMindDB.updateTopic(t.id, { title: v.title, description: v.description || '' }));
       toast('Đã lưu chủ đề.');
     },
@@ -570,14 +611,23 @@ DB_ACT.editTopic = (el) => {
 };
 DB_ACT.deleteTopic = (el) => {
   const t = DB.data.topics.find((x) => x.id === el.dataset.id);
-  dbConfirm('Xóa chủ đề?', `Chủ đề “${h(t.title)}” và mọi bài học bên trong sẽ bị ẩn khỏi lớp. Bài tập, bài kiểm tra, điểm và bằng chứng đã có sẽ được giữ.`, 'Xóa chủ đề', async () => {
-    await dbCall(EducMindDB.softDeleteTopic(t.id));
-    if (DB.arg.topicId === t.id) DB.arg = {};
-    toast('Đã xóa chủ đề.');
+  const lessonIds = new Set(DB.data.lessons.filter((l) => l.topic_id === t.id).map((l) => l.id));
+  const resources = (DB.data.resources || []).filter((r) => lessonIds.has(r.lesson_id));
+  dbConfirm('Xóa vĩnh viễn chủ đề?', `Chủ đề “${h(t.title)}” cùng các bài học và tài liệu bên trong sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.`, 'Xóa chủ đề vĩnh viễn', async () => {
+    await dbRemoveSharedResourceFiles(DB.classId, resources);
+    const deleted = await dbCall(EducMindDB.deleteTopic(t.id));
+    if (!deleted.length) throw new Error('Không tìm thấy chủ đề cần xóa.');
+    await dbRemoveResourceFiles(resources);
+    if (DB.arg.topicId === t.id) {
+      DB.arg = {};
+      dbReplaceRouteLocation();
+    }
+    toast('Đã xóa vĩnh viễn chủ đề.');
   }, true);
 };
 DB_ACT.createLesson = (form) => dbRun(form, async (v) => {
   if (!v.title) throw new Error('Nhập tên bài học.');
+  dbEnsureUniqueTitle(DB.data.lessons, v.title, 'bài học');
   const course = await dbEnsureCourse(), topicId = form.dataset.topic;
   await dbCall(EducMindDB.createLesson({ course_id: course.id, topic_id: topicId, title: v.title, display_order: dbNextOrder(DB.data.lessons.filter((l) => l.topic_id === topicId)) }));
 }, 'Đã thêm bài học (bản nháp).');
@@ -591,11 +641,12 @@ DB_ACT.editLesson = (el) => {
   const l = DB.data.lessons.find((x) => x.id === el.dataset.id);
   dbOpenDialog({
     title: 'Sửa bài học', okLabel: 'Lưu thay đổi',
-    body: dbField('Tên bài học', 'db-el-title', `<input id="db-el-title" name="title" maxlength="200" value="${h(l.title)}" required>`)
+    body: dbField('Tên bài học', 'db-el-title', `<input id="db-el-title" name="title" maxlength="200" value="${h(l.title)}" data-input="lessonTitleInput" data-exclude-id="${h(l.id)}" aria-describedby="db-el-title-error" required><div id="db-el-title-error" class="db-inline-field-error" role="status" aria-live="polite" hidden></div>`)
       + dbField('Mô tả', 'db-el-desc', `<textarea id="db-el-desc" name="description" rows="3" maxlength="2000">${h(l.description)}</textarea>`)
       + dbField('Chủ đề', 'db-el-topic', `<select id="db-el-topic" name="topic_id">${DB.data.topics.map((t) => `<option value="${h(t.id)}" ${t.id === l.topic_id ? 'selected' : ''}>${h(t.title)}</option>`).join('')}</select>`),
     onOk: async (v) => {
       if (!v.title) throw new Error('Nhập tên bài học.');
+      dbEnsureUniqueTitle(DB.data.lessons, v.title, 'bài học', l.id);
       await dbCall(EducMindDB.updateLesson(l.id, { title: v.title, description: v.description || '', topic_id: v.topic_id }));
       toast('Đã lưu bài học.');
     },
@@ -603,20 +654,30 @@ DB_ACT.editLesson = (el) => {
 };
 DB_ACT.deleteLesson = (el) => {
   const l = DB.data.lessons.find((x) => x.id === el.dataset.id);
-  dbConfirm('Xóa bài học?', `Bài học “${h(l.title)}” sẽ bị ẩn khỏi lớp. Bài tập, bài kiểm tra và kết quả học tập đã có vẫn được giữ.`, 'Xóa bài học', async () => {
-    await dbCall(EducMindDB.updateLesson(l.id, { deleted_at: new Date().toISOString() }));
-    if (DB.arg.lessonId === l.id) DB.arg = { topicId: l.topic_id };
-    toast('Đã xóa bài học.');
+  const resources = (DB.data.resources || []).filter((r) => r.lesson_id === l.id);
+  dbConfirm('Xóa vĩnh viễn bài học?', `Bài học “${h(l.title)}” và tài liệu đính kèm sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.`, 'Xóa bài học vĩnh viễn', async () => {
+    await dbRemoveSharedResourceFiles(DB.classId, resources);
+    const deleted = await dbCall(EducMindDB.deleteLesson(l.id));
+    if (!deleted.length) throw new Error('Không tìm thấy bài học cần xóa.');
+    await dbRemoveResourceFiles(resources);
+    if (DB.arg.lessonId === l.id) {
+      DB.arg = { topicId: l.topic_id };
+      dbReplaceRouteLocation();
+    }
+    toast('Đã xóa vĩnh viễn bài học.');
   }, true);
 };
 function dbReadObjective(v) {
-  if (!v.code) throw new Error('Nhập mã mục tiêu (ví dụ LO1).');
+  const code = dbNormalizeObjectiveCode(v.code);
   if (!v.description) throw new Error('Nhập nội dung mục tiêu.');
-  return { code: v.code, description: v.description };
+  return { code, description: v.description };
 }
 DB_ACT.createObjective = (form) => dbRun(form, async (v) => {
-  const o = dbReadObjective(v), lessonId = form.dataset.lesson;
-  if (DB.data.objectives.some((x) => x.lesson_id === lessonId && x.code === o.code)) throw new Error('Mã ' + o.code + ' đã có trong bài học này.');
+  const lessonId = form.dataset.lesson;
+  const existing = (DB.data.objectives || []).filter((x) => x.lesson_id === lessonId);
+  if (existing.length >= 30) throw new Error('Mỗi bài học chỉ hỗ trợ tối đa 30 mã mục tiêu (LO01–LO30).');
+  const o = dbReadObjective(v);
+  if (existing.some((x) => dbObjectiveCodeNumber(x.code) === dbObjectiveCodeNumber(o.code))) throw new Error('Mã ' + o.code + ' đã có trong bài học này.');
   await dbCall(EducMindDB.createObjective({ lesson_id: lessonId, ...o }));
 }, 'Đã thêm mục tiêu.');
 DB_ACT.importObjectives = (el) => {
@@ -638,9 +699,11 @@ DB_ACT.importObjectives = (el) => {
       if (!descriptions.length) throw new Error('Không tìm thấy mục tiêu nào. Hãy đảm bảo mỗi mục tiêu nằm trên dòng bắt đầu bằng dấu “-”.');
       const tooLong = descriptions.findIndex((description) => description.length > 500);
       if (tooLong !== -1) throw new Error('Mục tiêu thứ ' + (tooLong + 1) + ' vượt quá giới hạn 500 ký tự.');
+      if (existing.length + descriptions.length > 30) throw new Error('Mỗi bài học chỉ hỗ trợ tối đa 30 mã mục tiêu (LO01–LO30).');
       const known = existing.slice();
       const rows = descriptions.map((description) => {
         const code = dbNextObjectiveCode(known);
+        if (!code) throw new Error('Mỗi bài học chỉ hỗ trợ tối đa 30 mã mục tiêu (LO01–LO30).');
         known.push({ code });
         return { lesson_id: lesson.id, code, description };
       });
@@ -660,12 +723,13 @@ DB_ACT.editObjective = async (el) => {
   }
   dbOpenDialog({
     title: 'Sửa mục tiêu', okLabel: 'Lưu thay đổi',
-    body: dbField('Mã', 'db-eo-code', `<input id="db-eo-code" name="code" maxlength="20" value="${h(o.code)}" required ${evidenceLocked ? 'disabled' : ''}>`, evidenceLocked ? 'Mã mục tiêu đã khóa vì đã có bằng chứng học tập. Có thể sửa mô tả.' : '')
+    body: dbField('Mã', 'db-eo-code', `<input id="db-eo-code" name="code" maxlength="4" value="${h(dbFormatObjectiveCode(o.code))}" class="db-input-code" autocapitalize="characters" onblur="dbNormalizeObjectiveCodeInput(this)" required ${evidenceLocked ? 'disabled' : ''}>`, evidenceLocked ? 'Mã mục tiêu đã khóa vì đã có bằng chứng học tập. Có thể sửa mô tả.' : '')
       + dbField('Nội dung mục tiêu', 'db-eo-desc', `<textarea id="db-eo-desc" name="description" rows="3" maxlength="500" required>${h(o.description)}</textarea>`),
     onOk: async (v) => {
       if (!v.description) throw new Error('Nhập nội dung mục tiêu.');
       const x = evidenceLocked ? { code: o.code, description: v.description } : dbReadObjective(v);
-      if (DB.data.objectives.some((y) => y.lesson_id === o.lesson_id && y.id !== o.id && y.code === x.code)) throw new Error('Mã ' + x.code + ' đã có trong bài học này.');
+      if ((DB.data.objectives || []).some((y) => y.lesson_id === o.lesson_id && y.id !== o.id
+        && dbObjectiveCodeNumber(y.code) === dbObjectiveCodeNumber(x.code))) throw new Error('Mã ' + dbFormatObjectiveCode(x.code) + ' đã có trong bài học này.');
       await dbCall(EducMindDB.updateObjective(o.id, x));
       toast('Đã lưu mục tiêu.');
     },
@@ -673,10 +737,10 @@ DB_ACT.editObjective = async (el) => {
 };
 DB_ACT.deleteObjective = (el) => {
   const o = DB.data.objectives.find((x) => x.id === el.dataset.id);
-  dbConfirm('Xóa mục tiêu?', `“${dbObjLabel(o)}”. Mục tiêu đã gắn với bài tập, câu hỏi hoặc đã có kết quả học tập thì không xóa được.`, 'Xóa mục tiêu', async () => {
+  dbConfirm('Xóa vĩnh viễn mục tiêu?', `“${dbObjLabel(o)}” cùng các liên kết bài tập/câu hỏi và bằng chứng học tập của mục tiêu sẽ bị xóa vĩnh viễn.`, 'Xóa mục tiêu vĩnh viễn', async () => {
     const r = await dbCall(EducMindDB.deleteObjective(o.id));
     if (!r.length) throw new Error('Không xóa được mục tiêu này.');
-    toast('Đã xóa mục tiêu.');
+    toast('Đã xóa vĩnh viễn mục tiêu và dữ liệu liên quan.');
   }, true);
 };
 
@@ -694,10 +758,15 @@ DB_ACT.uploadResource = (form) => dbRun(form, async () => {
   try {
     await dbCall(EducMindDB.uploadResourceFile(path, file, file.type || 'application/octet-stream', dbUploadProgress));
     dbUploadSaving();
+    let resourceCreated = false;
     try {
-      await dbCall(EducMindDB.createResource({ course_id: course.id, lesson_id: form.dataset.lesson, file_name: String(file.name).slice(0, 200), storage_path: path, file_size_bytes: file.size, mime_type: file.type || 'application/octet-stream', uploaded_by: sess.userId }));
+      const created = await dbCall(EducMindDB.createResource({ course_id: course.id, lesson_id: form.dataset.lesson, file_name: String(file.name).slice(0, 200), storage_path: path, file_size_bytes: file.size, mime_type: file.type || 'application/octet-stream', uploaded_by: sess.userId }));
+      resourceCreated = true;
+      await dbSyncSharedResourceFiles(DB.classId, { itemType: 'RESOURCE', itemId: created.id });
     } catch (e) {
-      try { await EducMindDB.removeResourceFile(path); } catch (_) {}
+      if (!resourceCreated) {
+        try { await EducMindDB.removeResourceFile(path); } catch (_) {}
+      }
       throw e;
     }
   } finally {
@@ -707,12 +776,32 @@ DB_ACT.uploadResource = (form) => dbRun(form, async () => {
 DB_ACT.deleteResource = (el) => {
   const r = (DB.data.resources || []).find((x) => x.id === el.dataset.id);
   if (!r) return;
-  dbConfirm('Xóa tài liệu?', `${r.kind === 'LINK' ? 'Liên kết' : 'Tệp'} “${h(r.file_name)}” sẽ bị xóa vĩnh viễn và không khôi phục được.`, 'Xóa tài liệu', async () => {
-    if (r.storage_path) { try { await EducMindDB.removeResourceFile(r.storage_path); } catch (_) {} }
-    await dbCall(EducMindDB.deleteResource(r.id));
-    toast('Đã xóa tài liệu.');
+  dbConfirm('Xóa vĩnh viễn tài liệu?', `${r.kind === 'LINK' ? 'Liên kết' : 'Tệp'} “${h(r.file_name)}” sẽ bị xóa vĩnh viễn và không thể khôi phục.`, 'Xóa tài liệu vĩnh viễn', async () => {
+    await dbRemoveSharedResourceFiles(DB.classId, [r]);
+    const deleted = await dbCall(EducMindDB.deleteResource(r.id));
+    if (!deleted.length) throw new Error('Không tìm thấy tài liệu cần xóa.');
+    await dbRemoveResourceFiles([r]);
+    toast('Đã xóa vĩnh viễn tài liệu.');
   }, true);
 };
+async function dbRemoveResourceFiles(resources, rowsAlreadyDeleted = true) {
+  const failures = [];
+  for (const resource of resources) {
+    if (!resource.storage_path) continue;
+    try {
+      await dbCall(EducMindDB.removeResourceFile(resource.storage_path));
+    } catch (e) {
+      dbLogError(e);
+      failures.push(`${resource.file_name}: ${dbErrText(e)}`);
+    }
+  }
+  if (failures.length) {
+    const state = rowsAlreadyDeleted
+      ? 'Dữ liệu đã bị xóa khỏi cơ sở dữ liệu nhưng một số tệp vẫn còn trong kho lưu trữ.'
+      : 'Lớp và dữ liệu cơ sở dữ liệu chưa bị xóa, nhưng một số tệp trong kho lưu trữ đã bị xóa.';
+    throw new Error(`${state} ${failures.length} lỗi: ${failures[0]}`);
+  }
+}
 DB_ACT.downloadResource = async (el) => {
   const { data, error } = await EducMindDB.resourceFileUrl(el.dataset.path, el.dataset.name);
   if (error) return toast('Không tạo được liên kết tải xuống: ' + (error.message || ''));
@@ -734,8 +823,8 @@ DB_ACT.previewResource = async (el) => {
     dbOpenDialog({
       title: d.name, wide: true,
       body: yt
-        ? `<div class="db-preview"><iframe class="db-preview-frame db-preview-video" src="https://www.youtube.com/embed/${h(yt)}" title="${h(d.name)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="row">${open}</div></div>`
-        : `<div class="db-preview"><div class="db-link-card">${ic('overview', 18)}<div><b>${h(d.name)}</b><div class="muted">${h(d.url)}</div></div></div><p class="muted">Trang này không cho phép nhúng trực tiếp — bấm “Mở liên kết” để mở trong thẻ mới.</p><div class="row">${open}</div></div>`,
+        ? `<div class="db-preview"><iframe class="db-preview-frame db-preview-video" src="https://www.youtube.com/embed/${h(yt)}?enablejsapi=1&amp;origin=${encodeURIComponent(window.location.origin)}" title="${h(d.name)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="row">${open}</div></div>`
+        : `<div class="db-preview"><div class="db-link-card">${ic('overview', 18)}<div><b>${h(d.name)}</b><div class="muted">${h(d.url)}</div></div></div><div class="row">${dbInfo('Trang này không cho phép nhúng trực tiếp — bấm “Mở liên kết” để mở trong thẻ mới.', 'Trợ giúp mở liên kết')}${open}</div></div>`,
     });
     return;
   }
@@ -768,207 +857,243 @@ DB_ACT.addResourceLink = (form) => dbRun(form, async (v) => {
   }));
 }, 'Đã thêm liên kết.');
 
-/* ===== Thùng rác ===== */
-function dbTrashRestore(it) {
-  const fn = { topic: EducMindDB.restoreTopic, lesson: EducMindDB.restoreLesson, assignment: EducMindDB.restoreAssignment, question: EducMindDB.restoreQuestion }[it.type];
-  if (!fn) throw new Error('Loại mục trong thùng rác không được hỗ trợ.');
-  return dbCall(fn(it.id)).then((result) => {
-    if (!result.length) throw new Error(`Không thể khôi phục “${it.title}”. Mục này có thể đã được xử lý ở nơi khác.`);
+/* ===== Học sinh: Bài học ===== */
+function dbStudentLessonCrumbMarkup(topicId, topicTitle, lessonTitle) {
+  return `<button type="button" data-act="openContentRoot">Thư mục nội dung</button><span aria-hidden="true">›</span><button type="button" data-act="openContentTopic" data-id="${h(topicId)}">${h(topicTitle)}</button><span aria-hidden="true">›</span><b>${h(lessonTitle)}</b>`;
+}
+function dbStudentLessonFilterMenu(hasUnlockFilter) {
+  const option = (filter, value, label, selected = false) => `<button type="button" class="db-question-filter-option${selected ? ' selected' : ''}" role="menuitemradio" aria-checked="${selected}" data-act="studentLessonFilterOption" data-filter="${filter}" data-value="${value}">${h(label)}<span aria-hidden="true">${selected ? '✓' : ''}</span></button>`;
+  return `<div class="db-question-filter-menu-wrap db-student-lesson-filter-menu-wrap">
+    <button type="button" class="btn light icon-only db-question-filter-trigger" data-act="questionFilterMenu" data-menu="db-student-lesson-filter-menu" aria-label="Bộ lọc và sắp xếp bài học" title="Bộ lọc và sắp xếp bài học" aria-haspopup="menu" aria-expanded="false" aria-controls="db-student-lesson-filter-menu">
+      <span class="db-question-filter-lines" aria-hidden="true"><i></i><i></i><i></i></span>
+    </button>
+    <div id="db-student-lesson-filter-menu" class="db-question-filter-menu" role="menu" aria-label="Bộ lọc và sắp xếp bài học" hidden>
+      ${hasUnlockFilter ? `<div class="db-question-filter-section" role="group" aria-label="Trạng thái mở khóa">
+        <b>Trạng thái mở khóa</b>
+        ${option('unlock', 'all', 'Tất cả bài học', true)}
+        ${option('unlock', 'unlocked', 'Có thể học')}
+        ${option('unlock', 'locked', 'Đang khóa')}
+      </div>` : ''}
+      <div class="db-question-filter-section" role="group" aria-label="Mục tiêu học tập">
+        <b>Mục tiêu học tập</b>
+        ${option('objectives', 'all', 'Mọi bài học', true)}
+        ${option('objectives', 'has-objectives', 'Có mục tiêu')}
+        ${option('objectives', 'no-objectives', 'Chưa có mục tiêu')}
+      </div>
+      <div class="db-question-filter-section" role="group" aria-label="Sắp xếp bài học">
+        <b>Sắp xếp bài học</b>
+        ${option('sort', 'original', 'Thứ tự hiện tại', true)}
+        ${option('sort', 'title-asc', 'Tên bài A–Z')}
+        ${option('sort', 'title-desc', 'Tên bài Z–A')}
+      </div>
+    </div>
+  </div>`;
+}
+function dbStudentLessonFilterSyncMenu() {
+  const list = document.getElementById('db-student-topic-list');
+  const wrap = document.querySelector('.db-student-lesson-filter-menu-wrap');
+  if (!list || !wrap) return;
+  const selected = {
+    unlock: list.dataset.unlockFilter || 'all',
+    objectives: list.dataset.objectivesFilter || 'all',
+    sort: list.dataset.sort || 'original',
+  };
+  wrap.querySelectorAll('.db-question-filter-option[data-act="studentLessonFilterOption"]').forEach((option) => {
+    const active = selected[option.dataset.filter] === option.dataset.value;
+    option.classList.toggle('selected', active);
+    option.setAttribute('aria-checked', String(active));
+    option.lastElementChild.textContent = active ? '✓' : '';
   });
-}
-async function dbTrashPurge(it) {
-  try {
-    const objects = await dbCall(EducMindDB.purgeTrashedItem(it.type, it.id));
-    const storageFailures = [];
-    for (const object of objects || []) {
-      const remove = object.bucket_name === 'educmind-resources'
-        ? EducMindDB.removeResourceFile
-        : object.bucket_name === 'educmind-submissions'
-          ? EducMindDB.removeSubmissionFile
-          : null;
-      if (!remove) {
-        storageFailures.push(`${object.bucket_name}/${object.object_path}: kho tệp không được hỗ trợ`);
-        continue;
-      }
-      try {
-        await dbCall(remove(object.object_path));
-      } catch (e) {
-        dbLogError(e);
-        storageFailures.push(`${object.object_path}: ${dbErrText(e)}`);
-      }
-    }
-    return { deleted: true, storageFailures };
-  } catch (e) {
-    if (e.raw && e.raw.code === '23503') return false;
-    throw e;
-  }
-}
-async function dbRefreshTrashData() {
-  DB.data = { ...(DB.data || {}), ...(await dbLoadTrash()) };
-}
-function dbTrashOperationSummary(action, succeeded, blocked) {
-  const verb = action === 'restore' ? 'khôi phục' : 'xóa vĩnh viễn';
-  if (!blocked.length) return `Đã ${verb} ${succeeded} mục.`;
-  const examples = blocked.slice(0, 3).map((x) => `“${String(x.title || '').slice(0, 45)}”`).join(', ');
-  const suffix = blocked.length > 3 ? ` và ${blocked.length - 3} mục khác` : '';
-  if (action === 'delete') return `Đã ${verb} ${succeeded} mục. ${blocked.length} mục còn dữ liệu liên quan nên được giữ nguyên: ${examples}${suffix}. Mở từng mục để xem chi tiết.`;
-  return `Đã ${verb} ${succeeded} mục. ${blocked.length} mục còn lại vì vẫn có dữ liệu liên quan: ${examples}${suffix}.`;
-}
-function dbRunTrashBulk(action) {
-  const items = (DB.data.trash || []).slice();
-  if (!items.length) return;
-  const order = action === 'restore'
-    ? { topic: 0, lesson: 1, assignment: 2, question: 3 }
-    : { question: 0, assignment: 1, lesson: 2, topic: 3 };
-  items.sort((a, b) => order[a.type] - order[b.type]);
-  const restore = action === 'restore';
-  dbConfirm(
-    restore ? 'Khôi phục tất cả mục?' : 'Xóa sạch thùng rác?',
-    restore
-      ? `Khôi phục ${items.length} mục trong lớp đang chọn.`
-      : `Xóa vĩnh viễn ${items.length} mục trong lớp đang chọn cùng toàn bộ nội dung, bài nộp, câu trả lời, điểm và dữ liệu học tập liên quan. Thao tác này không thể hoàn tác.`,
-    restore ? 'Khôi phục tất cả' : 'Xóa sạch',
-    async () => {
-      let succeeded = 0;
-      const blocked = [];
-      const storageFailures = [];
-      try {
-        for (const item of items) {
-          if (restore) {
-            await dbTrashRestore(item);
-            succeeded++;
-          } else {
-            const result = await dbTrashPurge(item);
-            if (result) {
-              succeeded++;
-              storageFailures.push(...result.storageFailures);
-            } else {
-              blocked.push(item);
-            }
-          }
-        }
-      } catch (e) {
-        try { await dbRefreshTrashData(); } catch (refreshError) { dbLogError(refreshError); }
-        throw new Error(`Đã xử lý ${succeeded} mục trước khi dừng do lỗi: ${dbErrText(e)}`);
-      }
-      const storageWarning = storageFailures.length
-        ? ` Không xóa được ${storageFailures.length} tệp khỏi kho lưu trữ; dữ liệu cơ sở dữ liệu đã bị xóa. ${storageFailures[0].slice(0, 120)}`
-        : '';
-      toast(dbTrashOperationSummary(action, succeeded, blocked) + storageWarning);
-    },
-    !restore,
+  wrap.querySelector('.db-question-filter-trigger')?.classList.toggle(
+    'has-active-filters',
+    selected.unlock !== 'all' || selected.objectives !== 'all' || selected.sort !== 'original',
   );
 }
-DB_ACT.filterTrash = () => {
-  const input = document.getElementById('db-trash-search'), select = document.getElementById('db-trash-type');
-  if (!input || !select) return;
-  const text = input.value.trim().toLowerCase(), type = select.value;
-  let visible = 0;
-  document.querySelectorAll('#main tbody tr[data-trash-row]').forEach((row) => {
-    const show = (!type || row.dataset.trashType === type) && (!text || row.dataset.trashSearch.includes(text));
-    row.hidden = !show;
-    if (show) visible++;
-  });
-  const count = document.getElementById('db-trash-count');
-  const empty = document.querySelector('.db-trash-no-results');
-  if (count) count.textContent = `${visible} / ${(DB.data.trash || []).length}`;
-  if (empty) empty.hidden = visible !== 0;
+DB_ACT.studentLessonFilterOption = (el) => {
+  const list = document.getElementById('db-student-topic-list');
+  if (!list) return;
+  const filterKeys = { unlock: 'unlockFilter', objectives: 'objectivesFilter', sort: 'sort' };
+  const key = filterKeys[el.dataset.filter];
+  if (!key) return;
+  list.dataset[key] = el.dataset.value;
+  dbStudentLessonFilterSyncMenu();
+  DB_ACT.filterStudentLessons();
+  const wrap = el.closest('.db-student-lesson-filter-menu-wrap');
+  const menu = wrap?.querySelector('.db-question-filter-menu');
+  const trigger = wrap?.querySelector('.db-question-filter-trigger');
+  if (menu) menu.hidden = true;
+  trigger?.setAttribute('aria-expanded', 'false');
 };
-DB_ACT.clearTrashFilters = () => {
-  const input = document.getElementById('db-trash-search'), select = document.getElementById('db-trash-type');
-  if (!input || !select) return;
-  input.value = '';
-  select.value = '';
-  DB_ACT.filterTrash();
-  input.focus();
-};
-DB_ACT.restoreItem = (el) => dbRun(el, async () => {
-  const it = (DB.data.trash || []).find((x) => x.id === el.dataset.id);
-  if (!it) throw new Error('Không tìm thấy mục cần khôi phục.');
-  await dbTrashRestore(it);
-  if (it.type === 'lesson' && (DB.data.trash || []).some((x) => x.type === 'topic' && x.id === it.topic_id)) {
-    await dbReload();
-    toast('Đã khôi phục bài học. Chủ đề của bài học cũng đang bị xóa — hãy khôi phục cả chủ đề để học sinh thấy được.');
-    return false;
-  }
-}, 'Đã khôi phục mục này.');
-DB_ACT.deleteTrashItem = (el) => dbRun(el, async () => {
-  const it = (DB.data.trash || []).find((x) => x.id === el.dataset.id);
-  if (!it) throw new Error('Không tìm thấy mục cần xóa.');
-  const dependencies = await dbCall(EducMindDB.trashItemDependencies(it.type, it.id));
-  const linked = dependencies.filter((dependency) => Number(dependency.item_count) > 0);
-  const rows = linked.map((dependency) => `<li><strong>${h(dependency.label)}: ${Number(dependency.item_count)}</strong></li>`).join('');
-  dbOpenDialog({
-    title: 'Xóa vĩnh viễn?',
-    wide: true,
-    danger: true,
-    okLabel: 'Xóa vĩnh viễn',
-    body: `<p>Mục “${h(it.title || '')}” sẽ bị xóa cùng mọi nội dung và lịch sử liên quan${linked.length ? `, gồm:` : '.'}</p>${linked.length ? `<ul>${rows}</ul>` : ''}<p class="muted">Bài nộp, câu trả lời, điểm, bằng chứng học tập và tệp đính kèm liên quan cũng sẽ bị xóa. Xóa câu hỏi sẽ gỡ câu hỏi và câu trả lời của nó khỏi mọi bài đang dùng nhưng giữ nguyên các bài đó. Xóa bài tập hoặc mục cha sẽ xóa các câu hỏi thuộc chúng; câu hỏi được dùng ở nơi khác cũng sẽ bị gỡ khỏi các bài đó, nhưng các bài vẫn được giữ. Thao tác này không thể hoàn tác.</p>`,
-    onOk: async () => {
-      const result = await dbTrashPurge(it);
-      if (!result) throw new Error('Không thể xóa do dữ liệu liên quan đã thay đổi. Hãy tải lại thùng rác và thử lại.');
-      toast(result.storageFailures.length
-        ? `Đã xóa mục và dữ liệu liên quan, nhưng không xóa được ${result.storageFailures.length} tệp khỏi kho lưu trữ: ${result.storageFailures[0].slice(0, 90)}`
-        : 'Đã xóa vĩnh viễn mục này và dữ liệu liên quan.');
-    },
-  });
-  return false;
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  const wrap = document.querySelector('.db-student-lesson-filter-menu-wrap');
+  const menu = wrap?.querySelector('.db-question-filter-menu');
+  const trigger = wrap?.querySelector('.db-question-filter-trigger');
+  if (!menu || menu.hidden || !trigger) return;
+  menu.hidden = true;
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.focus();
 });
-DB_ACT.restoreAllTrash = () => dbRunTrashBulk('restore');
-DB_ACT.deleteAllTrash = () => dbRunTrashBulk('delete');
-
-/* ===== Học sinh: Bài học ===== */
-function dbSequentialLessonLocks(content, mastery, enabled, threshold = 0.8) {
-  const locked = {};
-  if (!enabled) return locked;
-  const lessonsBy = dbGroup(content.lessons, 'topic_id');
-  const objBy = dbGroup(content.objectives, 'lesson_id');
-  let previousLessonsReady = true;
-  content.topics.forEach((topic) => {
-    (lessonsBy[topic.id] || []).forEach((lesson) => {
-      locked[lesson.id] = !previousLessonsReady;
-      const objectives = objBy[lesson.id] || [];
-      const lessonReady = objectives.length === 0 || objectives.every((o) =>
-        Number(((mastery[o.id] || {}).mastery_score) || 0) >= threshold);
-      previousLessonsReady = previousLessonsReady && lessonReady;
-    });
-  });
-  return locked;
-}
 
 DB_PAGES.lessons = {
   title: 'Bài học',
   sub: 'Các bài học giáo viên đã xuất bản, kèm mức nắm vững của em ở từng mục tiêu.',
   async load() {
     const content = await dbLoadContent();
-    const [mastery, courses] = await Promise.all([
+    const [mastery, lessonUnlockStates] = await Promise.all([
       dbCallIn(EducMindDB.listMastery, content.objectives.map((o) => o.id)),
-      DB.classId ? dbCall(EducMindDB.listCourses(DB.classId)) : [],
+      dbLoadStudentLessonUnlockStates(),
     ]);
-    return { ...content, mastery: Object.fromEntries(mastery.map((m) => [m.objective_id, m])), seq: !!(courses[0] && courses[0].sequential_unlock) };
+    const course = DB.course || {};
+    return {
+      ...content,
+      mastery: Object.fromEntries(mastery.map((row) => [row.objective_id, row])),
+      lessonUnlockStates,
+      seq: !!course.sequential_unlock,
+      settingsSchemaMissing: !!course.schemaMissing,
+    };
   },
   view(d) {
-    if (!d.topics.length) return `<section class="panel">${dbEmpty('Giáo viên chưa xuất bản bài học nào cho lớp này.')}</section>`;
+    const topics = d.topics.filter((t) => t.status === 'PUBLISHED');
     const lessonsBy = dbGroup(d.lessons, 'topic_id'), objBy = dbGroup(d.objectives, 'lesson_id');
+    const publishedLessons = topics.flatMap((topic) => (lessonsBy[topic.id] || []).filter((lesson) => lesson.status === 'PUBLISHED'));
+    const objectiveCount = publishedLessons.reduce((count, lesson) => count + (objBy[lesson.id] || []).length, 0);
+    if (!topics.length) return `<section class="panel" aria-labelledby="db-h-student-topic">
+      <div class="row between db-folder-heading"><div><h2 id="db-h-student-topic">Chủ đề học tập</h2><p class="lead">0 chủ đề · 0 bài học · 0 mục tiêu</p></div></div>
+      ${dbEmpty('Giáo viên chưa xuất bản bài học nào cho lớp này.')}
+    </section>`;
     const resBy = dbGroup(d.resources || [], 'lesson_id');
-    const locked = dbSequentialLessonLocks(d, d.mastery, d.seq);
-    return d.topics.map((t, i) => {
-      const lessons = lessonsBy[t.id] || [];
-      return `<details class="topic-folder">
-        <summary><span class="topic-mark">${String(i + 1).padStart(2, '0')}</span><span class="topic-title">${h(t.title)}</span><span class="pill plain">${lessons.length} bài học</span></summary>
+    const selectedLesson = d.lessons.find((lesson) => lesson.id === DB.arg.lessonId && lesson.status === 'PUBLISHED');
+    const selectedTopic = selectedLesson && topics.find((topic) => topic.id === selectedLesson.topic_id);
+    if (selectedLesson && selectedTopic) {
+      const objectives = objBy[selectedLesson.id] || [];
+      const unlockState = d.lessonUnlockStates[selectedLesson.id];
+      const locked = d.seq && !(unlockState && unlockState.unlocked);
+      const blockingAssignment = unlockState?.blocking_assignment_title
+        ? `Bài tập “${h(unlockState.blocking_assignment_title)}”`
+        : 'Bài tập ở bài học trước';
+      const lockMessage = unlockState?.block_reason === 'WAITING_GRADING'
+        ? `${blockingAssignment} đang chờ giáo viên chấm.`
+        : unlockState?.block_reason === 'BELOW_THRESHOLD'
+          ? `${blockingAssignment} chưa đạt ngưỡng nắm vững ${Math.round(Number(unlockState.threshold) * 100)}%.`
+          : unlockState?.block_reason === 'WAITING_SUBMISSION'
+            ? `Cần nộp ${blockingAssignment.toLocaleLowerCase('vi')} trước khi mở bài này.`
+            : 'Các bài tập đã giao ở bài học trước cần được chấm và đạt ngưỡng riêng.';
+      const content = locked
+        ? `<div class="db-lock-note">${ic('lock', 16)} Bài học đang khóa — ${lockMessage}</div>`
+        : `<section class="panel">
+            <div class="row between"><h3>Mục tiêu cần đạt</h3><span class="pill plain">${objectives.length} mục tiêu</span></div>
+            ${objectives.length
+              ? `<ul class="db-objectives">${objectives.map((o) => `<li><span class="db-obj-code">${h(dbFormatObjectiveCode(o.code))}</span><span class="db-obj-text">${h(o.description)}</span><span>${dbMasteryPill(d.mastery[o.id] ? d.mastery[o.id].mastery_score : null)}</span></li>`).join('')}</ul>`
+              : `<p class="muted">Chưa có mục tiêu cho bài học này.</p>`}
+          </section>
+          ${dbLessonResources(selectedLesson, resBy[selectedLesson.id] || [])}`;
+      return `<div class="folder-wrap">
+        <nav class="folder-crumb student-lesson-crumb" aria-label="Đường dẫn">${dbStudentLessonCrumbMarkup(selectedTopic.id, selectedTopic.title, selectedLesson.title)}</nav>
+        <section class="panel lesson-workspace">
+          <div class="lesson-workspace-head"><h2>${h(selectedLesson.title)}</h2></div>
+          <div class="lesson-workspace-body">${content}</div>
+        </section>
+      </div>`;
+    }
+    const topicRows = topics.map((t, i) => {
+      const lessons = (lessonsBy[t.id] || []).filter((l) => l.status === 'PUBLISHED');
+      const isTargetTopic = DB.arg.topicId === t.id || lessons.some((l) => l.id === DB.arg.lessonId);
+      const topicSearch = dbSearchKey([t.title, t.description || ''].join(' '));
+      const topicObjectiveCount = lessons.reduce((count, lesson) => count + (objBy[lesson.id] || []).length, 0);
+      return `<details class="topic-folder" data-student-topic data-search="${h(topicSearch)}"${isTargetTopic ? ' open' : ''}>
+        <summary><span class="topic-mark">${String(i + 1).padStart(2, '0')}</span><span class="topic-title">${h(t.title)}<small class="muted">${topicObjectiveCount} mục tiêu</small></span>
+          <span class="topic-actions"><span class="pill plain">${lessons.length} bài học</span></span>
+        </summary>
         <div class="topic-lessons">${t.description ? `<p class="muted">${h(t.description)}</p>` : ''}
-          ${lessons.map((l) => `<details class="scope-lesson">
-            <summary><span><b>${h(l.title)}</b> ${locked[l.id] ? dbPill('Đang khóa', 'need') : ''}</span>${ic(locked[l.id] ? 'lock' : 'arrow', 16)}</summary>
-            ${locked[l.id]
-              ? `<div class="db-lock-note">${ic('lock', 16)} Bài học đang khóa — hãy nắm vững (≥ 0,8) mọi mục tiêu của bài trước để mở bài này.</div>`
-              : `<div class="db-lesson" id="db-l-${h(l.id)}">
-                  ${l.description ? `<p class="muted">${h(l.description)}</p>` : ''}
-                  ${(objBy[l.id] || []).length ? `<ul class="db-objectives">${objBy[l.id].map((o) => `<li><span class="db-obj-code">${h(o.code)}</span><span class="db-obj-text">${h(o.description)}</span><span>${dbMasteryPill(d.mastery[o.id] ? d.mastery[o.id].mastery_score : null)}</span></li>`).join('')}</ul>` : `<p class="muted">Chưa có mục tiêu cho bài học này.</p>`}
-                  ${dbLessonResources(l, resBy[l.id] || [])}
-                </div>`}
-          </details>`).join('') || `<div class="folder-empty">Chủ đề chưa có bài học được xuất bản.</div>`}
+          ${lessons.map((l, lessonIndex) => {
+            const objectives = objBy[l.id] || [];
+            const lessonSearch = dbSearchKey([l.title, l.description || '', ...objectives.flatMap((o) => [o.code, o.description])].join(' '));
+            const locked = d.seq && !(d.lessonUnlockStates[l.id] && d.lessonUnlockStates[l.id].unlocked);
+            return `<details class="scope-lesson" id="db-lesson-${h(l.id)}" data-student-lesson data-search="${h(lessonSearch)}" data-title="${h(dbSearchKey(l.title))}" data-order="${lessonIndex}" data-unlocked="${!locked}" data-objective-count="${objectives.length}">
+              <summary class="student-lesson-summary" data-act="openStudentLesson" data-id="${h(l.id)}" data-topic-id="${h(t.id)}">
+                <span class="student-lesson-copy"><b>${h(l.title)}</b><small>${objectives.length} mục tiêu cần đạt</small></span>
+                ${locked ? dbPill('Đang khóa', 'need') : ''}${ic(locked ? 'lock' : 'arrow', 16)}
+              </summary>
+            </details>`;
+          }).join('') || `<div class="folder-empty">Chủ đề chưa có bài học được xuất bản.</div>`}
         </div>
       </details>`;
     }).join('');
+    const search = `<div class="db-filter-bar db-student-lesson-searchbar" role="search" aria-label="Tìm kiếm bài học">
+        <label class="sr" for="db-student-lesson-search">Tìm chủ đề, bài học hoặc mục tiêu</label>
+        <input id="db-student-lesson-search" type="search" data-input="filterStudentLessons" placeholder="Tìm chủ đề, bài học hoặc mục tiêu">
+        ${dbStudentLessonFilterMenu(d.seq)}
+      </div>
+      <span class="sr" id="db-student-lesson-filter-count" role="status"></span>`;
+    return (d.settingsSchemaMissing ? `<div class="notice" role="status"><div>Đang dùng ngưỡng mặc định. Giáo viên cần áp dụng các migration cài đặt học tập mới nhất, gồm <code>20261207100000_unlock_lessons_from_assignment_results.sql</code>.</div></div>` : '')
+      + `<section class="panel" aria-labelledby="db-h-student-topic">
+        <div class="row between db-folder-heading"><div><h2 id="db-h-student-topic">Chủ đề học tập</h2><p class="lead">${topics.length} chủ đề · ${publishedLessons.length} bài học · ${objectiveCount} mục tiêu</p></div></div>
+        ${search}
+        <div class="db-topic-list" id="db-student-topic-list" data-unlock-filter="all" data-objectives-filter="all" data-sort="original" aria-label="Danh sách chủ đề">${topicRows}</div>
+        <div class="folder-empty db-content-filter-empty" id="db-student-lesson-filter-empty" hidden>Không tìm thấy chủ đề, bài học hoặc mục tiêu phù hợp.</div>
+      </section>`;
   },
+};
+DB_ACT.filterStudentLessons = () => {
+  const input = document.getElementById('db-student-lesson-search');
+  const list = document.getElementById('db-student-topic-list');
+  if (!input || !list) return;
+  const query = dbSearchKey(input.value).trim();
+  const unlockFilter = list.dataset.unlockFilter || 'all';
+  const objectivesFilter = list.dataset.objectivesFilter || 'all';
+  const sort = list.dataset.sort || 'original';
+  const hasLessonFilter = unlockFilter !== 'all' || objectivesFilter !== 'all';
+  const topics = [...list.querySelectorAll('.topic-folder')];
+  let visibleTopics = 0, visibleLessons = 0;
+  topics.forEach((topic) => {
+    const lessons = [...topic.querySelectorAll('[data-student-lesson]')];
+    const lessonContainer = topic.querySelector('.topic-lessons');
+    const orderedLessons = [...lessons].sort((a, b) => {
+      if (sort === 'title-asc') return a.dataset.title.localeCompare(b.dataset.title, 'vi', { numeric: true, sensitivity: 'base' });
+      if (sort === 'title-desc') return b.dataset.title.localeCompare(a.dataset.title, 'vi', { numeric: true, sensitivity: 'base' });
+      return Number(a.dataset.order) - Number(b.dataset.order);
+    });
+    orderedLessons.forEach((lesson) => lessonContainer?.append(lesson));
+    const visibilityActive = !!query || hasLessonFilter;
+    if (visibilityActive && topic.dataset.searchOpen == null) topic.dataset.searchOpen = String(topic.open);
+    const topicMatches = !query || topic.dataset.search.includes(query);
+    let lessonMatches = false;
+    lessons.forEach((lesson) => {
+      if (visibilityActive && lesson.dataset.searchOpen == null) lesson.dataset.searchOpen = String(lesson.open);
+      const matchesText = !query || topicMatches || lesson.dataset.search.includes(query);
+      const matchesUnlock = unlockFilter === 'all' || lesson.dataset.unlocked === String(unlockFilter === 'unlocked');
+      const hasObjectives = Number(lesson.dataset.objectiveCount) > 0;
+      const matchesObjectives = objectivesFilter === 'all'
+        || objectivesFilter === 'has-objectives' && hasObjectives
+        || objectivesFilter === 'no-objectives' && !hasObjectives;
+      const matches = matchesText && matchesUnlock && matchesObjectives;
+      lesson.hidden = !matches;
+      if (matches) {
+        lessonMatches = true;
+        if (hasLessonFilter || query && !topicMatches) lesson.open = true;
+      }
+      if (!lesson.hidden) visibleLessons++;
+    });
+    topic.hidden = hasLessonFilter
+      ? !lessonMatches
+      : !!query && !topicMatches && !lessonMatches;
+    if (visibilityActive && !topic.hidden) topic.open = true;
+    if (!visibilityActive) {
+      if (topic.dataset.searchOpen != null) {
+        topic.open = topic.dataset.searchOpen === 'true';
+        delete topic.dataset.searchOpen;
+      }
+      lessons.forEach((lesson) => {
+        if (lesson.dataset.searchOpen == null) return;
+        lesson.open = lesson.dataset.searchOpen === 'true';
+        delete lesson.dataset.searchOpen;
+      });
+    }
+    if (!topic.hidden) visibleTopics++;
+  });
+  const count = document.getElementById('db-student-lesson-filter-count');
+  if (count) count.textContent = `Đang hiển thị ${visibleTopics}/${topics.length} chủ đề · ${visibleLessons} bài học`;
+  const empty = document.getElementById('db-student-lesson-filter-empty');
+  if (empty) empty.hidden = visibleTopics > 0;
 };
