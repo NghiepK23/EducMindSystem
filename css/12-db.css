@@ -2032,7 +2032,19 @@ form.db-assignment-game-form .db-assignment-submit-inline{background:linear-grad
   box-shadow:0 0 14px rgba(72,158,255,.4);
 }
 .db-millionaire-studio .db-assignment-game-question legend b{color:#fff;font-size:.95rem}
-.db-millionaire-studio .db-assignment-game-question legend small{color:#acc8ff}
+.db-millionaire-studio .db-assignment-game-question legend small{
+  display:inline-block;
+  width:fit-content;
+  max-width:100%;
+  margin-top:5px;
+  padding:3px 9px;
+  border:1px solid rgba(126,178,255,.35);
+  border-radius:999px;
+  background:rgba(15,36,102,.72);
+  color:#dbeafe;
+  font-size:.75rem;
+  font-weight:700;
+}
 .db-q-milestone-tag{
   font-style:normal;
   padding:2px 8px;
@@ -2518,6 +2530,11 @@ form.db-assignment-game-form .db-assignment-submit-inline{
   border:1.5px solid var(--line);
   border-radius:14px;
   animation:db-millionaire-feedback-in .28s ease-out;
+}
+.db-millionaire-studio .db-assignment-game-question>.db-millionaire-feedback{
+  align-self:center;
+  margin-inline:auto;
+  text-align:center;
 }
 .db-feedback-badge{
   display:grid;
