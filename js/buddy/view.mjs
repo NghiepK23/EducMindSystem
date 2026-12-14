@@ -170,7 +170,8 @@ export function validate(reply,requestId,role) {
   const {intent,intentSource,status,answer,advice,explanation,ref,sources,asOf,actions,choices,code} = reply;
   if ((!intents.includes(intent) && intent !== 'unknown') || (lookup.includes(intent) && !allowedIntents({teacher,admin}).includes(intent))
     || (teacher && intent === 'study_plan') || (intent === 'unknown') !== (intentSource === 'unresolved')
-    || !['rules','assisted','unresolved'].includes(intentSource) || (intentSource === 'assisted' && !lookup.includes(intent))
+    || !['rules','assisted','unresolved'].includes(intentSource) || (intentSource === 'assisted'
+      && !lookup.includes(intent) && !(intent === 'explain' && Array.isArray(sources) && sources.includes('resources')))
     || !['ok','empty','partial','refused','clarify'].includes(status) || typeof answer !== 'string' || !answer.trim()
     || typeof asOf !== 'string' || !Number.isFinite(Date.parse(asOf)) || (advice !== null && typeof advice !== 'string')
     || !Array.isArray(sources) || sources.some(key => !Object.hasOwn(pages,key))
