@@ -158,7 +158,7 @@ function dbAdminHome(data) {
   return `<div class="db-admin-overview">
     <section class="db-admin-overview-heading">
       <div>
-        <span class="db-admin-eyebrow">KHU VỰC QUẢN TRỊ · TỔNG QUAN</span>
+        <span class="db-admin-eyebrow">KHU VỰC QUẢN TRỊ</span>
         <h2>Tổng quan hệ thống</h2>
         <p>Theo dõi tài khoản, lớp học, học liệu và các vấn đề cần rà soát.</p>
       </div>
@@ -1570,4 +1570,278 @@ DB_PAGES.adminLogs = {
       </tr>`).join('') : '<tr><td colspan="5"><div class="empty">Chưa có nhật ký quản trị.</div></td></tr>'}</tbody>
     </table></div></section>`;
   },
+};
+
+DB_PAGES.adminAiGovernance = {
+  title:'AI Control Center',
+  sub:'Quản lý chính sách Buddy, lịch sử cấu hình và số liệu sử dụng đã tối thiểu hóa.',
+  noClass:true,
+  async load() {
+    if (window.DB_AI_USAGE_REFRESH_TIMER) clearInterval(window.DB_AI_USAGE_REFRESH_TIMER);
+    window.DB_AI_USAGE_REFRESH_TIMER = null;
+    window.DB_AI_USAGE_REFRESH_TIMER = setInterval(() => {
+      if (DB.page !== 'adminAiGovernance') {
+        clearInterval(window.DB_AI_USAGE_REFRESH_TIMER);
+        window.DB_AI_USAGE_REFRESH_TIMER = null;
+        return;
+      }
+      void DB_ACT.buddyAiGovernanceRefresh(true);
+    },30000);
+    const data = await dbCall(EducMindDB.buddyAiGovernanceGet());
+    if (!data || typeof data.canManage !== 'boolean') throw new Error('Dữ liệu AI Control Center không đúng định dạng.');
+    if (!data.canManage) return data;
+    data.feedback = await dbCall(EducMindDB.buddyAiFeedbackSummary());
+    const policy = data.policy, usage = data.usage;
+    const feedback = data.feedback;
+    const flags = value => value && typeof value.buddyEnabled === 'boolean'
+      && typeof value.adminEnabled === 'boolean' && typeof value.intentAIEnabled === 'boolean'
+      && typeof value.explainAIEnabled === 'boolean';
+    const versionRow = value => flags(value) && Number.isSafeInteger(value.version) && value.version > 0
+      && typeof value.changeNote === 'string' && Number.isFinite(Date.parse(value.createdAt));
+    if (!flags(policy) || !Number.isSafeInteger(policy.version) || policy.version < 1
+        || typeof policy.changeNote !== 'string' || !Number.isFinite(Date.parse(policy.createdAt))
+        || !Array.isArray(data.history) || data.history.length > 20 || !data.history.every(versionRow) ||
+        !feedback || !['positive','negative'].every(key => Number.isSafeInteger(feedback[key]) && feedback[key] >= 0) ||
+        !usage || !['requests','providerCalls','promptTokens','outputTokens','totalTokens','averageLatencyMs']
+          .every(key => Number.isSafeInteger(usage[key]) && usage[key] >= 0)) {
+      throw new Error('Dữ liệu AI Control Center không đúng định dạng.');
+    }
+    return data;
+  },
+  view(data) {
+    if (!data.canManage) return `<section class="panel">
+      <h2>Chưa được cấp quyền quản lý AI</h2>
+      <p class="muted">Quyền AI governance được cấp riêng, không tự động kế thừa vai trò quản trị hệ thống. Hãy nhờ người vận hành dự án cấp quyền cho tài khoản ADMIN qua quy trình triển khai đáng tin cậy.</p>
+    </section>`;
+    const policy = data.policy, usage = data.usage, feedback = data.feedback;
+    const policyChangeNote = item => item === 'Initial policy; deployment environment flags remain the upper bound'
+      ? 'Chính sách khởi tạo: Buddy bật cho mọi vai trò; Admin được phép dùng; AI phân loại ý định và giải thích đều bật. Các giới hạn đã đặt trên máy chủ vẫn có hiệu lực.'
+      : item;
+    const renderPolicyChangeNote = item => `<span class="db-ai-policy-note-lines">${policyChangeNote(item)
+      .split(/(?<=[.;])\s+/).map(line => `<span>${h(line)}</span>`).join(' ')}</span>`;
+    const renderPolicyDescription = description => description.split(/(?<=[.!?])\s+/).map(line => {
+      const colon = line.indexOf(':');
+      return `<span>${colon > 0
+        ? `<b>${h(line.slice(0, colon + 1))}</b>${h(line.slice(colon + 1))}`
+        : h(line)}</span>`;
+    }).join(' ');
+    const flags = [
+      ['buddyEnabled','Bật Buddy','Tắt: đóng widget và từ chối truy vấn mới ở mọi vai trò. Môi trường triển khai vẫn là giới hạn cao nhất.'],
+      ['adminEnabled','Cho phép Buddy với quản trị viên','Bật: Admin dùng Buddy theo danh mục quản trị. Tắt: chặn Buddy hoàn toàn cho Admin; không thay quyền dữ liệu.'],
+      ['intentAIEnabled','Gemini hỗ trợ phân loại ý định','Bật: Gemini phân loại câu hỏi mơ hồ. Tắt: chỉ dùng quy tắc cục bộ và câu hỏi chưa khớp sẽ được yêu cầu rõ hơn.'],
+      ['explainAIEnabled','Gemini hỗ trợ giải thích khái niệm','Bật: Gemini giải thích hoặc tóm tắt tài liệu. Tắt: chỉ dùng trích đoạn/quy tắc đã xác minh, không tạo câu trả lời mở rộng.'],
+    ];
+    const rows = data.history.map(item => `<tr>
+      <td><span class="db-ai-history-version">v${dbAdminNumber(item.version)}</span></td>
+      <td>${h(dbDateTime(item.createdAt))}</td>
+      <td>${renderPolicyChangeNote(item.changeNote)}</td>
+      <td>${item.version === policy.version ? '<span class="pill good">Đang áp dụng</span>' :
+        `<button type="button" class="btn light mini" data-act="buddyAiGovernanceRollback" data-version="${h(item.version)}">Tạo phiên bản khôi phục</button>`}</td>
+    </tr>`).join('');
+    return `<div class="db-ai-control">
+      <section class="db-ai-overview">
+        <div class="db-ai-overview-status">
+          <span class="db-ai-eyebrow">Trạng thái chính sách</span>
+          <div class="db-ai-status-line">
+            <span class="db-ai-status-dot" aria-hidden="true"></span>
+              <div><h2>Phiên bản ${dbAdminNumber(policy.version)}</h2><p>${renderPolicyChangeNote(policy.changeNote)}</p></div>
+          </div>
+        </div>
+        <div class="db-ai-overview-meta">
+          <span>Cập nhật gần nhất</span>
+          <b>${h(dbDateTime(policy.createdAt))}</b>
+          <button type="button" class="btn light mini db-ai-refresh" data-act="buddyAiGovernanceRefresh" aria-label="Làm mới số liệu" title="Làm mới số liệu">${ic('refresh',14)}<span>Làm mới số liệu</span></button>
+        </div>
+      </section>
+
+      <section class="db-ai-metrics" aria-label="Số liệu sử dụng AI trong 30 ngày">
+        <article class="db-ai-metric" data-ai-metric="requests" title="Số lượt yêu cầu Buddy có ID riêng trong 30 ngày; một yêu cầu có thể không gọi provider AI."><span>Yêu cầu</span><strong>${dbAdminNumber(usage.requests)}</strong><small>30 ngày · số yêu cầu Buddy riêng biệt</small></article>
+        <article class="db-ai-metric" data-ai-metric="providerCalls" title="Số lần gọi provider AI được ghi nhận; có thể lớn hơn số yêu cầu vì một lượt có thể gọi nhiều bước."><span>Lượt provider</span><strong>${dbAdminNumber(usage.providerCalls)}</strong><small>Số lần gọi mô hình AI đã ghi nhận</small></article>
+        <article class="db-ai-metric" data-ai-metric="totalTokens" title="Token là đơn vị văn bản xử lý bởi mô hình. Tổng token bằng token đầu vào cộng token đầu ra."><span>Tổng token</span><strong>${dbAdminNumber(usage.totalTokens)}</strong><small data-ai-detail="tokens">${dbAdminNumber(usage.promptTokens)} đầu vào · ${dbAdminNumber(usage.outputTokens)} đầu ra</small></article>
+        <article class="db-ai-metric" data-ai-metric="averageLatencyMs" title="Thời gian trung bình của các lượt gọi provider AI đã ghi nhận, tính bằng mili giây."><span>Độ trễ trung bình</span><strong>${dbAdminNumber(usage.averageLatencyMs)} <em>ms</em></strong><small data-ai-detail="feedback">${dbAdminNumber(feedback.positive)} hữu ích · ${dbAdminNumber(feedback.negative)} chưa hữu ích</small></article>
+      </section>
+
+      <form class="db-ai-policy" data-act="buddyAiGovernanceSave" novalidate>
+        <section class="panel db-ai-policy-list">
+          <div class="db-ai-section-heading">
+            <div><span class="db-ai-eyebrow">Cấu hình</span><h2>Chính sách vận hành</h2></div>
+            <span class="pill good">Đang áp dụng</span>
+          </div>
+          <div class="db-ai-options">
+            ${flags.map(([key,label,description]) => `<div class="db-ai-option">
+              <span class="db-ai-option-copy"><b>${label}</b><small>${renderPolicyDescription(description)}</small></span>
+                <span class="settings-theme-btn settings-buddy-btn db-ai-option-toggle" role="group" aria-label="${h(label)}">
+                  <button type="button" class="settings-theme-option settings-buddy-option" data-noicon="1" data-act="dbAiPolicyToggle" data-key="${key}" data-value="true" aria-pressed="${policy[key] ? 'true' : 'false'}" aria-label="Bật ${h(label)}">ON</button>
+                  <button type="button" class="settings-theme-option settings-buddy-option" data-noicon="1" data-act="dbAiPolicyToggle" data-key="${key}" data-value="false" aria-pressed="${policy[key] ? 'false' : 'true'}" aria-label="Tắt ${h(label)}">OFF</button>
+                </span>
+                <input type="hidden" name="${key}" value="${policy[key] ? 'true' : 'false'}" data-initial-value="${policy[key] ? 'true' : 'false'}">
+            </div>`).join('')}
+          </div>
+          <p class="db-ai-policy-pending" role="status" aria-live="polite" hidden>Thay đổi công tắc chưa có hiệu lực. Hãy nhập lý do và lưu phiên bản chính sách để áp dụng.</p>
+          <div class="db-ai-policy-save">
+            <div class="db-ai-section-heading"><div><span class="db-ai-eyebrow">Áp dụng thay đổi</span><h2>Lưu phiên bản mới</h2></div></div>
+            <p class="db-ai-policy-save-hint">Các lựa chọn ON/OFF là bản nháp. Để áp dụng chính sách, hãy nhập lý do và lưu phiên bản mới.</p>
+            ${dbField('Lý do thay đổi','buddy-ai-change-note','<textarea id="buddy-ai-change-note" name="change_note" maxlength="300" required placeholder="Ví dụ: Bật tính năng giải thích cho người dùng sau kiểm thử."></textarea>')}
+            ${dbFormError()}
+            <div class="db-ai-save-actions">
+              <p class="muted">Mỗi lần lưu sẽ tạo một phiên bản mới và ghi vào nhật ký quản trị.</p>
+              <button type="submit" class="btn">${ic('save',17)} Lưu phiên bản chính sách</button>
+            </div>
+          </div>
+        </section>
+      </form>
+
+      <section class="panel db-ai-read-guide">
+        <div class="db-ai-section-heading">
+          <div><span class="db-ai-eyebrow">Cách đọc</span><h2>Ý nghĩa các chỉ số và cấu hình</h2></div>
+        </div>
+        <div class="db-ai-read-guide-grid">
+          <article>
+            <span>Phiên bản chính sách</span>
+            <p><span>Mỗi lần Lưu tạo một bản cấu hình mới, không ghi đè bản cũ.</span> <span>Phiên bản đang áp dụng là bản được Buddy đọc khi xử lý yêu cầu.</span></p>
+          </article>
+          <article>
+            <span>Giới hạn môi trường</span>
+            <p><span>Là các giới hạn kỹ thuật do người vận hành đặt trên máy chủ.</span> <span>Ví dụ: máy chủ có thể khóa hoàn toàn Buddy, khóa AI cho Admin, hoặc khóa riêng Gemini phân loại ý định/giải thích.</span> <span>Công tắc dưới không thể vượt qua giới hạn này; nếu công tắc trang bật nhưng máy chủ khóa tính năng thì tính năng vẫn không hoạt động.</span></p>
+          </article>
+          <article>
+            <span>Yêu cầu và lượt provider</span>
+            <p><span><b>Yêu cầu</b> là số yêu cầu Buddy được nhận ID riêng.</span> <span><b>Lượt provider</b> là số lần gọi mô hình AI; một yêu cầu có thể không gọi AI hoặc có thể gọi nhiều lần.</span></p>
+          </article>
+          <article>
+            <span>Token và độ trễ</span>
+            <p><span><b>Token</b> là đơn vị văn bản mô hình xử lý.</span> <span>Độ trễ là thời gian trung bình của lượt gọi AI; yêu cầu chỉ là quy tắc cục bộ không nhất thiết tạo lượt provider.</span></p>
+          </article>
+          <article>
+            <span>Cấu hình Buddy và Admin</span>
+            <p><span><b>Bật Buddy</b> điều khiển toàn hệ thống.</span> <span><b>Cho phép Buddy với Admin</b> cho phép giao diện quản trị dùng Buddy, không cấp quyền đọc dữ liệu quản trị ngoài những phần hệ thống cho phép.</span></p>
+          </article>
+          <article>
+            <span>Phân loại ý định và giải thích</span>
+            <p><span><b>Phân loại ý định</b> dùng AI để hiểu yêu cầu mơ hồ.</span> <span><b>Giải thích</b> dùng AI để trả lời bằng ngữ nghĩa hoặc tài liệu; khi tắt, Buddy ưu tiên quy tắc/trích đoạn cục bộ.</span></p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel db-ai-usage-note">
+        <div class="db-ai-section-heading"><div><span class="db-ai-eyebrow">Bảo mật dữ liệu</span><h2>Phạm vi thu thập</h2></div></div>
+        <p class="muted">Số liệu không lưu prompt hoặc user ID. Đánh giá lưu lựa chọn và tài khoản trong tối đa 90 ngày, không kèm nội dung câu hỏi. Chi phí chưa ước tính vì chưa cấu hình bảng giá đã được phê duyệt.</p>
+      </section>
+
+      <section class="panel db-ai-history">
+        <div class="db-ai-section-heading">
+          <div><span class="db-ai-eyebrow">Kiểm toán</span><h2>Lịch sử chính sách</h2></div>
+          <span class="db-ai-history-count">${dbAdminNumber(data.history.length)} phiên bản</span>
+        </div>
+        <div class="tablewrap"><table class="db-admin-table db-ai-history-table">
+          <thead><tr><th>Phiên bản</th><th>Thời gian</th><th>Lý do</th><th>Trạng thái</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="4">Chưa có phiên bản chính sách.</td></tr>'}</tbody>
+        </table></div>
+      </section>
+    </div>`;
+  },
+};
+
+DB_ACT.dbAiPolicyToggle = el => {
+  const group = el.closest('.db-ai-option-toggle');
+  const key = el.dataset.key;
+  if (!group || !key) throw new Error('Không tìm thấy công tắc chính sách.');
+  group.querySelectorAll('[data-key]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button === el));
+  });
+  const hidden = group.parentElement?.querySelector(`input[type="hidden"][name="${key}"]`);
+  if (hidden) hidden.value = el.dataset.value === 'true' ? 'true' : 'false';
+  const form = group.closest('form');
+  const pending = form?.querySelector('.db-ai-policy-pending');
+  if (pending) {
+    pending.hidden = [...form.querySelectorAll('input[type="hidden"][data-initial-value]')]
+      .some(input => input.value !== input.dataset.initialValue);
+  }
+};
+
+DB_ACT.buddyAiGovernanceSave = form => dbRun(form,async values => {
+  const policy = {
+    buddyEnabled:String(values.buddyEnabled) === 'true',
+    adminEnabled:String(values.adminEnabled) === 'true',
+    intentAIEnabled:String(values.intentAIEnabled) === 'true',
+    explainAIEnabled:String(values.explainAIEnabled) === 'true',
+  };
+  const note = String(values.change_note || '').trim();
+  if (!note || note.length > 300) throw new Error('Hãy nhập lý do thay đổi từ 1 đến 300 ký tự.');
+  const result = await dbCall(EducMindDB.buddyAiGovernanceSave(policy,note));
+  if (!result?.canManage || !Number.isSafeInteger(result.policy?.version)) throw new Error('Không thể xác nhận phiên bản chính sách đã lưu.');
+  toast(`Đã lưu chính sách Buddy phiên bản ${result.policy.version}.`);
+  window.dispatchEvent(new Event('educmind:buddy-policy-updated'));
+  await dbGo('adminAiGovernance',{},false);
+},null);
+
+DB_ACT.buddyAiGovernanceRefresh = async (quiet = false) => {
+  if (DB.page !== 'adminAiGovernance') return;
+  const button = document.querySelector('.db-ai-overview-meta .db-ai-refresh');
+  if (button?.disabled) return;
+  if (button) {
+    button.disabled = true;
+    button.classList.add('is-refreshing');
+    button.setAttribute('aria-busy', 'true');
+  }
+  try {
+    const data = await dbCall(EducMindDB.buddyAiGovernanceGet());
+    if (!data?.canManage) throw new Error('Không thể làm mới số liệu AI.');
+    const feedback = await dbCall(EducMindDB.buddyAiFeedbackSummary());
+    const usage = data.usage;
+    if (!usage || !feedback) throw new Error('Không thể đọc số liệu AI mới.');
+
+    const setMetric = (key, value, detailUpdater) => {
+      const article = document.querySelector(`.db-ai-metrics [data-ai-metric="${key}"]`);
+      if (!article) return;
+      const strong = article.querySelector(':scope > strong');
+      if (strong) strong.textContent = value;
+      if (detailUpdater) detailUpdater(article);
+    };
+
+    setMetric('requests', dbAdminNumber(usage.requests));
+    setMetric('providerCalls', dbAdminNumber(usage.providerCalls));
+    setMetric('totalTokens', dbAdminNumber(usage.totalTokens), article => {
+      const small = article.querySelector('[data-ai-detail="tokens"]');
+      if (small) small.textContent = `${dbAdminNumber(usage.promptTokens)} đầu vào · ${dbAdminNumber(usage.outputTokens)} đầu ra`;
+    });
+    setMetric('averageLatencyMs', `${dbAdminNumber(usage.averageLatencyMs)} ms`, article => {
+      const strong = article.querySelector(':scope > strong');
+      if (strong) strong.innerHTML = `${dbAdminNumber(usage.averageLatencyMs)} <em>ms</em>`;
+      const small = article.querySelector('[data-ai-detail="feedback"]');
+      if (small) small.textContent = `${dbAdminNumber(feedback.positive)} hữu ích · ${dbAdminNumber(feedback.negative)} chưa hữu ích`;
+    });
+
+    if (!quiet) toast('Đã làm mới số liệu AI.');
+  } catch (error) {
+    if (!quiet) dbShowError(error);
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.classList.remove('is-refreshing');
+      button.removeAttribute('aria-busy');
+    }
+  }
+};
+
+DB_ACT.buddyAiGovernanceRollback = el => {
+  const item = DB.data?.history?.find(entry => String(entry.version) === el.dataset.version);
+  if (!item) throw new Error('Không tìm thấy phiên bản cần khôi phục.');
+  dbConfirm(
+    `Tạo phiên bản khôi phục từ v${item.version}?`,
+    `Các cờ chính sách sẽ được sao chép từ phiên bản này. Phiên bản hiện tại không bị sửa hoặc xóa.`,
+    'Tạo phiên bản mới',
+    async () => {
+      const policy = {
+        buddyEnabled:item.buddyEnabled,
+        adminEnabled:item.adminEnabled,
+        intentAIEnabled:item.intentAIEnabled,
+        explainAIEnabled:item.explainAIEnabled,
+      };
+      const result = await dbCall(EducMindDB.buddyAiGovernanceSave(policy,`Khôi phục từ phiên bản ${item.version}`));
+      if (!result?.canManage || !Number.isSafeInteger(result.policy?.version)) throw new Error('Không thể xác nhận phiên bản khôi phục.');
+      toast(`Đã tạo phiên bản khôi phục v${result.policy.version}.`);
+      await dbGo('adminAiGovernance',{},false);
+    },
+  );
 };

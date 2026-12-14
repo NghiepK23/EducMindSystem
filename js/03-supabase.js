@@ -69,6 +69,58 @@ const EducMindDB=(()=>{
     /* ----- Giờ máy chủ (để tính hạn nộp và đồng hồ làm bài không phụ thuộc đồng hồ của máy người dùng) ----- */
     serverNow:()=>rpc('server_now',{}),
 
+    /* Buddy: phiên của người dùng hiện hành. Không dùng kênh quản trị, không ghi nội dung chat vào log. */
+    async buddyChat(operation,body,signal){
+      const path={chat:'buddy-chat',access:'buddy-chat/access',verify:'buddy-chat/verify',resources:'buddy-chat/resources'};
+      if(!Object.hasOwn(path,operation))throw new Error('INVALID_INPUT');
+      const {data,error}=await supabaseClient.functions.invoke(path[operation],{body,signal,timeout:14000});
+      if(!error)return data;
+      const response=error.context;
+      let detail;
+      try{detail=await response.clone().json()}catch(_){}
+      const fallback={401:'SESSION_EXPIRED',403:'ACCESS_DENIED',409:'CONTEXT_CHANGED',429:'RATE_LIMITED'};
+      const code=detail?.version===1?detail.code:fallback[response?.status]||'LMS_UNAVAILABLE';
+      throw Object.assign(new Error(code),{code,retryable:detail?.retryable,retryAfter:response?.headers?.get('Retry-After')});
+    },
+    buddyHistoryList:()=>rpc('buddy_chat_history_list',{}),
+    buddyHistorySave:(id,title,turns,contextKey,createdAt)=>rpc('buddy_chat_history_save',{
+      p_id:id,p_title:title,p_turns:turns,p_context_key:contextKey,p_created_at:createdAt,
+    }),
+    buddyHistoryDelete:id=>rpc('buddy_chat_history_delete',{p_id:id}),
+    buddyMemoryGet:()=>rpc('buddy_memory_get',{}),
+    buddyMemorySave:(enabled,responseStyle=null)=>rpc('buddy_memory_save',{
+      p_enabled:enabled,p_response_style:responseStyle,
+    }),
+    buddyPreferenceGet:()=>rpc('buddy_enabled_preference_get',{}),
+    buddyPreferenceSet:enabled=>rpc('buddy_enabled_preference_set',{p_enabled:enabled}),
+    accountPreferencesGet:()=>rpc('account_preferences_get',{}),
+    accountPreferencesSet:preferences=>rpc('account_preferences_set',{p_preferences:preferences}),
+    accountPreferenceResetTheme:()=>rpc('account_preference_reset_theme',{}),
+    loginAppearanceGet:()=>rpc('login_appearance_get',{}),
+    loginAppearanceSet:(background,cardTheme)=>rpc('login_appearance_set',{
+      p_background:background,p_card_theme:cardTheme,
+    }),
+    accountPreferenceSoundUpload:file=>storageUpload(
+      'account-preference-files',me()+'/assignment-custom-sound',file,file.type,true,
+    ),
+    accountPreferenceSoundDownload:()=>supabaseClient.storage.from('account-preference-files')
+      .download(me()+'/assignment-custom-sound'),
+    accountPreferenceSoundRemove:()=>supabaseClient.storage.from('account-preference-files')
+      .remove([me()+'/assignment-custom-sound']),
+    buddyAiRuntimePolicy:()=>rpc('buddy_ai_runtime_policy',{}),
+    buddyAiGovernanceGet:()=>rpc('buddy_ai_governance_get',{}),
+    buddyAiGovernanceSave:(policy,changeNote)=>rpc('buddy_ai_governance_save',{
+      p_buddy_enabled:policy.buddyEnabled,
+      p_admin_enabled:policy.adminEnabled,
+      p_intent_ai_enabled:policy.intentAIEnabled,
+      p_explain_ai_enabled:policy.explainAIEnabled,
+      p_change_note:changeNote,
+    }),
+    buddyAiFeedback:(requestId,intent,helpful)=>rpc('buddy_ai_feedback_submit',{
+      p_request_id:requestId,p_intent:intent,p_helpful:helpful,
+    }),
+    buddyAiFeedbackSummary:()=>rpc('buddy_ai_feedback_summary',{}),
+
     /* ----- Hồ sơ ----- */
     getProfile:(id)=>from('profiles').select('id,email,full_name,role,account_locked').eq('id',id).maybeSingle(),
     listProfiles:(ids)=>from('profiles').select('id,email,full_name,role').in('id',ids),
@@ -189,7 +241,20 @@ const EducMindDB=(()=>{
     deleteResource:(id)=>from('resources').delete().eq('id',id).select('id,storage_path'),
     uploadResourceFile:(path,file,contentType,onProgress)=>storageUpload('educmind-resources',path,file,contentType,false,onProgress),
     removeResourceFile:(path)=>supabaseClient.storage.from('educmind-resources').remove([path]),
+    downloadResourceFile:(path)=>supabaseClient.storage.from('educmind-resources').download(path),
     resourceFileUrl:(path,name)=>supabaseClient.storage.from('educmind-resources').createSignedUrl(path,3600,name?{download:name}:undefined),
+    listBuddyResourceIngestion:(resourceIds)=>resourceIds.length
+      ?from('buddy_resource_ingestion').select('resource_id,status,chunk_count,error_code,updated_at').in('resource_id',resourceIds)
+      :Promise.resolve({data:[],error:null}),
+    queueBuddyResourceIngestion:(resourceId)=>rpc('queue_buddy_resource_ingestion',{
+      p_resource:resourceId,
+    }),
+    saveBuddyResourceChunks:(resourceId,contentHash,chunks)=>rpc('save_buddy_resource_chunks',{
+      p_resource:resourceId,p_content_hash:contentHash,p_chunks:chunks,
+    }),
+    recordBuddyResourceIngestionFailure:(resourceId,errorCode)=>rpc('record_buddy_resource_ingestion_failure',{
+      p_resource:resourceId,p_error_code:errorCode,
+    }),
 
     /* ----- Bài tập và bài nộp ----- */
     listAssignments:(courseId)=>from('assignments').select('id,course_id,topic_id,lesson_id,title,description,due_at,allow_late,late_close_at,post_deadline_attempts,max_score,unlock_mastery_threshold,status,created_at').eq('course_id',courseId).order('due_at'),

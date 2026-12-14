@@ -767,6 +767,15 @@
 .db-file-meta{flex:0 0 auto;white-space:nowrap;font-variant-numeric:tabular-nums}
 .db-file-actions{display:flex;align-items:center;flex-wrap:nowrap;gap:4px;width:auto;margin-left:auto;flex:0 0 auto;justify-content:flex-end}
 .db-file-actions .btn{width:32px;min-width:32px;height:32px;min-height:32px;padding:0!important}
+.db-file-actions .db-file-index-btn{position:relative;overflow:visible}
+.db-file-index-ring{position:absolute;inset:-3px;border-radius:50%;background:conic-gradient(var(--brand) var(--db-index-progress,0%),color-mix(in srgb,var(--brand) 18%,transparent) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));pointer-events:none}
+.db-file-index-percent{position:relative;z-index:1;font-size:.57rem!important;line-height:1!important;font-weight:750;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#app .layout .view .db-file-actions .db-file-index-btn.is-pending:disabled{opacity:1!important;cursor:progress}
+#app .layout .view .db-file-actions .db-file-index-btn.is-pending{color:var(--brand-ink)!important}
+#app .layout .view .db-file-actions .db-file-index-btn.is-ready:not(:disabled){border-color:color-mix(in srgb,#35ad7b 48%,var(--line))!important;background:color-mix(in srgb,#35ad7b 14%,var(--btn-light))!important;color:#35ad7b!important}
+#app .layout .view .db-file-actions .db-file-index-btn.is-failed:not(:disabled){border-color:color-mix(in srgb,var(--danger,#b42318) 38%,var(--line))!important;background:color-mix(in srgb,var(--danger,#b42318) 9%,var(--btn-light))!important;color:var(--danger,#b42318)!important}
+:root[data-theme="dark"] #app .layout .view .db-file-actions .db-file-index-btn.is-ready:not(:disabled){border-color:color-mix(in srgb,#79d9a8 48%,var(--line))!important;background:color-mix(in srgb,#35ad7b 14%,var(--btn-light))!important;color:#79d9a8!important}
+:root[data-theme="dark"] #app .layout .view .db-file-actions .db-file-index-btn.is-failed:not(:disabled){border-color:color-mix(in srgb,#ff8c82 38%,var(--line))!important;background:color-mix(in srgb,#b42318 9%,var(--btn-light))!important;color:#ff8c82!important}
 .db-input-file{font:inherit;font-size:.875rem;padding:6px 8px;border-radius:10px;border:1px dashed var(--line,var(--brand));background:var(--surface);max-width:100%}
 
 @media(max-width:560px){

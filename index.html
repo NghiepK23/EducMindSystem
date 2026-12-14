@@ -18,16 +18,18 @@
 <link rel="stylesheet" href="css/09-responsive-nav.css">
 <link rel="stylesheet" href="css/10-student-dashboard.css">
 <link rel="stylesheet" href="css/11-calendar.css">
-<link rel="stylesheet" href="css/12-db.css?v=notif-tabs-3">
+<link rel="stylesheet" href="css/12-db.css?v=buddy-index-control-4">
 <link rel="stylesheet" href="css/13-teacher-dashboard.css">
 <link rel="stylesheet" href="css/14-educmind-system.css">
-<link rel="stylesheet" href="css/15-visual-refresh.css?v=role-badge-online-2">
-<link rel="stylesheet" href="css/16-first-login-setup.css">
-<link rel="stylesheet" href="css/17-admin.css?v=account-presence-1">
+<link rel="stylesheet" href="css/15-visual-refresh.css?v=system-appearance-5">
+<link rel="stylesheet" href="css/16-first-login-setup.css?v=system-appearance-1">
+<link rel="stylesheet" href="css/17-admin.css?v=ai-control-policy-controls-5">
 </head>
 <body>
 <a class="skip" href="#pageTitle">Bỏ qua điều hướng</a>
 <div id="app"></div>
+<!-- Chỉ bật sau khi triển khai và xác minh buddy-chat. Không có chế độ dữ liệu mẫu trong LMS. -->
+<div id="buddy-host" data-in-lms data-default-enabled="true" data-enabled="false" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <!-- Thư viện ngoài: Supabase (đăng nhập, cơ sở dữ liệu), SheetJS (đọc Excel), Mammoth (đọc Word). -->
 <script src="js/vendor/supabase-js.min.js"></script>
@@ -36,35 +38,37 @@
 <!-- Mã ứng dụng: xác thực, giao diện dùng chung và dữ liệu Supabase. -->
 <script src="js/00-grade-config.js"></script>
 <script src="js/02-state.js"></script>
-<script src="js/03-supabase.js?v=account-presence-2"></script>
-<script src="js/04-icons.js"></script>
-<script src="js/05-helpers.js"></script>
-<script src="js/06-shell.js"></script>
-<script src="js/08-theme.js"></script>
-<script src="js/09-render.js"></script>
+<script src="js/03-supabase.js?v=system-appearance-2"></script>
+<script src="js/04-icons.js?v=system-appearance-icon-1"></script>
+<script src="js/05-helpers.js?v=account-preferences-1"></script>
+<script src="js/06-shell.js?v=system-appearance-2"></script>
+<script src="js/08-theme.js?v=system-appearance-2"></script>
+<script src="js/09-render.js?v=buddy-1"></script>
 <script src="js/11-dialogs.js"></script>
 <script src="js/30-auth-session.js"></script>
-<script src="js/31-supabase-screens.js"></script>
-<script src="js/32-auth-flows.js"></script>
-<script src="js/33-login-screen.js?v=login-back-button-1"></script>
-<script src="js/37-avatar-ownership.js"></script>
-<script src="js/46-file-readers.js"></script>
+<script src="js/31-supabase-screens.js?v=account-status-1"></script>
+<script src="js/32-auth-flows.js?v=account-status-1"></script>
+<script src="js/33-login-screen.js?v=system-appearance-4"></script>
+<script src="js/37-avatar-ownership.js?v=system-appearance-2"></script>
+<script src="js/46-file-readers.js?v=buddy-resource-ingestion-3"></script>
 <!-- Màn hình dữ liệu Supabase phải được nạp trước điểm khởi chạy. -->
-<script src="js/db/01-core.js"></script>
-<script src="js/db/02-shell.js?v=notif-tabs-4"></script>
-<script src="js/db/03-classes.js"></script>
-<script src="js/db/04-content.js"></script>
+<script src="js/db/01-core.js?v=system-appearance-2"></script>
+<script src="js/db/02-shell.js?v=account-preferences-1"></script>
+<script src="js/db/03-classes.js?v=account-preferences-1"></script>
+<script src="js/db/04-content.js?v=buddy-index-control-1"></script>
+<script src="js/db/19-buddy-resource-ingestion.js?v=buddy-index-control-1"></script>
 <script src="js/db/05-assignments.js"></script>
 <script src="js/db/06-questions.js"></script>
 <script src="js/db/09-progress.js"></script>
 <script src="js/db/10-home.js"></script>
 <script src="js/db/11-transfer.js"></script>
-<script src="js/db/12-schedule.js"></script>
-<script src="js/db/13-report.js"></script>
+<script src="js/db/12-schedule.js?v=account-preferences-1"></script>
+<script src="js/db/13-report.js?v=account-preferences-1"></script>
 <script src="js/db/14-class-sharing.js"></script>
-<script src="js/db/15-admin.js?v=account-presence-1"></script>
+<script src="js/db/15-admin.js?v=ai-control-policy-controls-3"></script>
 <script src="js/db/16-live.js?v=account-presence-1"></script>
-<script src="js/db/17-user-support.js?v=user-feedback-info-1"></script>
+<script src="js/db/17-user-support.js?v=admin-user-guide-2"></script>
+<script src="js/db/18-buddy.js?v=account-preferences-1"></script>
 <script src="js/76-main.js"></script>
 </body>
 </html>

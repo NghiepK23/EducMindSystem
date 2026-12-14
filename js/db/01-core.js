@@ -28,8 +28,8 @@ const dbActive = () => !!(logged && sess && sess.backend && DB.me);
 const dbIsAdmin = () => !!DB.me && DB.me.role === 'ADMIN';
 const dbIsTeacher = () => !!DB.me && DB.me.role === 'TEACHER';
 const dbIsStudent = () => !!DB.me && DB.me.role === 'STUDENT';
-const DB_ADMIN_PAGES = new Set(['home', 'adminAccounts', 'adminNotifications', 'adminClasses', 'adminFeedback', 'adminLogs', 'settings']);
-const DB_ADMIN_ONLY_PAGES = new Set(['adminAccounts', 'adminNotifications', 'adminClasses', 'adminFeedback', 'adminLogs']);
+const DB_ADMIN_PAGES = new Set(['home', 'adminAccounts', 'adminNotifications', 'adminClasses', 'adminFeedback', 'adminLogs', 'adminAiGovernance', 'userGuide', 'settings']);
+const DB_ADMIN_ONLY_PAGES = new Set(['adminAccounts', 'adminNotifications', 'adminClasses', 'adminFeedback', 'adminLogs', 'adminAiGovernance', 'userGuide']);
 const dbClass = () => DB.classes.find((c) => c.id === DB.classId) || null;
 const dbIsAccountLocked = () => !!DB.me?.account_locked;
 const dbIsCurrentClassLocked = () => !!dbClass()?.admin_locked;
@@ -458,6 +458,7 @@ function dbBtn(label, act, data, cls) {
         : lower === 'xuất bản' ? 'check'
           : lower === 'xem trước' ? 'eye'
             : lower === 'tải xuống' ? 'download'
+            : lower.startsWith('lập chỉ mục') ? 'search'
               : /^(thêm|tạo|bổ sung)(?:\s|$)/.test(lower) ? 'plus'
                 : /tải.*lên/.test(lower) ? 'upload' : '';
   if (icon) return `<button type="button" class="btn ${cls || ''} icon-only" data-iconified="1" data-act="${act}"${d} aria-label="${h(text)}" title="${h(text)}">${ic(icon, 18)}<span class="sr">${h(text)}</span></button>`;
@@ -665,6 +666,16 @@ async function dbGo(page, arg, updateLocation = true) {
   if (await dbLoad()) {
     render();
     dbRestoreScroll();
+    if (page === 'settings' && DB.arg?.buddy === '1') {
+      requestAnimationFrame(() => {
+        const row = document.getElementById('settings-buddy-row');
+        row?.scrollIntoView({block:'center'});
+        if (row) {
+          row.classList.add('settings-buddy-row-highlight');
+          setTimeout(() => row.classList.remove('settings-buddy-row-highlight'), 2000);
+        }
+      });
+    }
     if (page === 'lessons' && DB.arg.lessonId) {
       const lesson = document.getElementById('db-lesson-' + DB.arg.lessonId);
       if (lesson) lesson.scrollIntoView({ block: 'start' });
@@ -698,8 +709,12 @@ async function dbSetClass(id, page, arg) {
     if (!status) throw new Error('Không tìm thấy lớp học hoặc bạn không có quyền truy cập.');
     DB.classes = DB.classes.map((c) => c.id === id ? { ...c, admin_locked: !!status.admin_locked } : c);
   }
-  DB.classId = id || '';
-  try { localStorage.setItem('educmind.db.class', DB.classId); } catch (_) {}
+  if (DB.classId !== id) window.EducMindBuddy?.reset();
+  const selectedClass = id || '';
+  if (window.EducMindUserPreferences.get('selected_class', '') !== selectedClass) {
+    await window.EducMindUserPreferences.set({selected_class:selectedClass});
+  }
+  DB.classId = selectedClass;
   DB.course = null;
   DB.notifs = [];
   const locked = dbIsClassLockedSession();
@@ -764,6 +779,7 @@ async function dbRefreshAccountLock() {
     const roleChanged = profile.role !== DB.me.role;
     const profileChanged = profile.full_name !== DB.me.full_name || profile.email !== DB.me.email;
     if (DB.me.account_locked || roleChanged) {
+      window.EducMindBuddy?.reset();
       DB.me = profile;
       if (roleChanged) {
         DB.page = 'home';
@@ -797,6 +813,7 @@ async function dbRefreshRealtimeAccess() {
     if (!dbActive() || DB.me.id !== userId || dbIsAccountLocked()) return;
     const classChanged = previousClassId !== DB.classId;
     if (classChanged) {
+      window.EducMindBuddy?.reset();
       DB.course = null;
       DB.notifs = [];
       try {
@@ -807,7 +824,6 @@ async function dbRefreshRealtimeAccess() {
       if (!dbActive() || DB.me.id !== userId || dbIsAccountLocked()) return;
       if (DB.classId && !dbIsClassLockedSession()) await dbLoadNotifications();
       else dbPaintBell();
-      try { localStorage.setItem('educmind.db.class', DB.classId); } catch (_) {}
     } else if (dbIsClassLockedSession()) {
       DB.notifs = [];
       dbPaintBell();
@@ -834,9 +850,9 @@ async function dbLoadClasses() {
   if (dbIsAccountLocked()) return;
   DB.classes = classes;
   if (!DB.classes.some((c) => c.id === DB.classId)) {
-    let saved = '';
-    try { saved = localStorage.getItem('educmind.db.class') || ''; } catch (_) {}
+    const saved = window.EducMindUserPreferences.get('selected_class', '');
     DB.classId = (DB.classes.find((c) => c.id === saved) || DB.classes[0] || { id: '' }).id;
+    await window.EducMindUserPreferences.set({selected_class:DB.classId});
   }
 }
 /* Giáo viên: bảo đảm lớp đang chọn có khóa học trước khi tạo nội dung đầu tiên. */
@@ -940,6 +956,14 @@ function dbUploadSaving() {
   n.classList.add('db-upload-db');
   n.querySelector('.db-upload-text').textContent = 'Đang lưu vào cơ sở dữ liệu…';
 }
+function dbUploadIndexing(stage='Đang đọc nội dung để Buddy tìm kiếm…',name='') {
+  const n = dbUploadCard();
+  n.classList.add('db-upload-db');
+  if (name) n.querySelector('.db-upload-name').textContent = name;
+  n.querySelector('.db-upload-fill').style.width = '100%';
+  n.querySelector('.db-upload-text').textContent = stage;
+  n.hidden = false;
+}
 function dbUploadHide() {
   const n = document.getElementById('db-upload');
   if (n) n.hidden = true;
@@ -951,19 +975,24 @@ function dbOpenDialog(d) {
   if (main) {
     app.querySelector('.layout')?.classList.add('has-dialog');
     main.insertAdjacentHTML('beforeend', dbDialogHtml());
+    window.EducMindBuddy?.sync();
   } else render();
   const f = document.querySelector('.db-dialog [autofocus], .db-dialog input, .db-dialog textarea, .db-dialog select, .db-dialog #db-dlg-ok');
   if (f) f.focus();
 }
 function dbCloseDialog() {
-  const preservePage = DB.dialog?.preservePage;
+  const dialog = DB.dialog;
+  const preservePage = dialog?.preservePage;
+  const onCancel = dialog?.onCancel;
   DB.dialog = null;
   if (preservePage) {
     app.querySelector('.db-dialog')?.remove();
     app.querySelector('.layout')?.classList.remove('has-dialog');
+    window.EducMindBuddy?.sync();
   } else render();
+  if (typeof onCancel === 'function') onCancel();
 }
-function dbConfirm(title, text, okLabel, onOk, danger) { dbOpenDialog({ title, body: `<p class="muted">${text}</p>`, okLabel, danger, onOk }); }
+function dbConfirm(title, text, okLabel, onOk, danger, onCancel) { dbOpenDialog({ title, body: `<p class="muted">${text}</p>`, okLabel, danger, onOk, onCancel }); }
 function dbDialogHtml() {
   const d = DB.dialog;
   if (!d) return '';
@@ -1007,7 +1036,7 @@ function dbDispatch(name, el, ev) {
   const setupDialogSave = name === 'dialogOk' && DB.dialog?.teacherSetup;
   if (dbTeacherSetupRequired() && !setupDialogSave
       && name !== 'submitUserFeedback'
-      && !['go', 'setClass', 'openAccount', 'dialogClose', 'reload', 'classLockLogout', 'accountLockLogout'].includes(name)) {
+      && !['go', 'setClass', 'openAccount', 'editBuddyHonorific', 'selectBuddyHonorific', 'editBuddyMemory', 'dialogClose', 'reload', 'classLockLogout', 'accountLockLogout'].includes(name)) {
     dbShowError(new Error('Hãy chọn Lớp và Môn học trong danh sách ở Tài khoản trước khi sử dụng chức năng giáo viên.'), el);
     return;
   }
@@ -1188,6 +1217,30 @@ function dbNoClassHtml() {
 async function dbStart(profile) {
   dbReset();
   DB.me = profile;
+  try { await loadLoginAppearance({migrateLegacy:dbIsAdmin(),refresh:true}); }
+  catch (appearanceError) {
+    console.error('Không tải được mặc định giao diện toàn hệ thống:', appearanceError);
+    toast('Không tải được mặc định giao diện toàn hệ thống.');
+  }
+  try {
+    await window.EducMindUserPreferences.load(profile.id);
+    if (firstLoginSetupPendingAccount === firstLoginSetupKey()
+        && window.EducMindUserPreferences.get('first_setup_complete') !== false) {
+      await window.EducMindUserPreferences.set({first_setup_complete:false});
+    }
+    const savedTheme=window.EducMindUserPreferences.get('theme');
+    THEME = savedTheme==='light'||savedTheme==='dark' ? savedTheme : SYSTEM_THEME;
+    applyTheme();
+    applyLayer4Background({systemDefault:firstLoginSetupRequired()});
+    startSystemAppearanceUpdates();
+  } catch (error) {
+    console.error('Không tải được cài đặt tài khoản:', error);
+    DB.loadError = `Không tải được cài đặt tài khoản từ cơ sở dữ liệu: ${backendErrorText(error)}`;
+    firstLoginSetupError = DB.loadError;
+    render();
+    return;
+  }
+
   if (typeof dbStartAccountLockPolling === 'function') dbStartAccountLockPolling();
   const route = dbRouteFromHash();
   DB.page = route ? route.page : 'home'; DB.arg = route ? route.arg : {}; DB.data = null;
@@ -1228,6 +1281,13 @@ async function dbStart(profile) {
 }
 /* Xóa mọi dữ liệu của phiên khỏi bộ nhớ (đăng xuất, hết phiên). */
 function dbReset() {
+  stopSystemAppearanceUpdates();
+  window.EducMindBuddy?.reset();
+  window.EducMindUserPreferences?.reset();
+  if (typeof DbAssignmentMusic !== 'undefined') DbAssignmentMusic.resetPreferences();
+  THEME = SYSTEM_THEME;
+  applyTheme();
+  applyLayer4Background();
   if (typeof dbLiveStop === 'function') dbLiveStop();
   Object.assign(DB, { me: null, classes: [], classId: '', course: null, page: 'home', arg: {}, data: null, loading: false, loadError: '', dialog: null, notifs: [], resetForms: true, _routeKey: '' });
   DB.seq++;

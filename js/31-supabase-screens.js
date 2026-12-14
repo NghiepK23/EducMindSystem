@@ -19,6 +19,7 @@ function backendErrorText(e){
   if(/password.*(?:too weak|weak password)|weak password/i.test(m))return 'Mật khẩu chưa đủ an toàn. Hãy chọn mật khẩu mạnh hơn.';
   if(/invalid email|email address.*invalid/i.test(m))return 'Địa chỉ email không hợp lệ.';
   if(/user not found|account not found/i.test(m))return 'Không tìm thấy tài khoản.';
+  if(/email.*(?:đã được sử dụng|đã có tài khoản|already (?:used|registered|exists))/i.test(m))return 'Email này đã có tài khoản. Hãy đăng nhập hoặc dùng chức năng Quên mật khẩu.';
   if(/token.*(?:expired|invalid)|(?:expired|invalid).*token|otp.*(?:expired|invalid)/i.test(m))return 'Mã xác nhận không hợp lệ hoặc đã hết hạn. Hãy yêu cầu mã mới.';
   if(/signup is disabled|signups? (?:are|is) disabled/i.test(m))return 'Hệ thống hiện không cho phép tạo tài khoản mới.';
   if(/bucket not found/i.test(m))return 'Không tìm thấy kho lưu trữ tệp.';
@@ -41,6 +42,20 @@ async function backendLogin(){
   authEmail=em;authErr='';authMsg='';
   if(!em||!pw){authErr='Nhập email và mật khẩu.';render();return}
   backendBusy=true;render();
+  const accountStatus=await getAccountAuthStatus(em);
+  backendBusy=false;
+  if(accountStatus?.exists===false){
+    authErr='Email này chưa có tài khoản. Hãy tạo tài khoản trước.';
+    render();
+    return;
+  }
+  if(accountStatus?.locked){
+    authErr='Tài khoản với email này đã bị khóa. Không thể đăng nhập hoặc yêu cầu đặt lại mật khẩu.';
+    render();
+    return;
+  }
+  backendBusy=true;
+  render();
   const {data,error}=await supabaseClient.auth.signInWithPassword({email:em,password:pw});
   backendBusy=false;
   if(error){authErr='Đăng nhập thất bại: '+backendErrorText(error);render();return}
@@ -65,6 +80,13 @@ async function backendSignup(){
   if(suRole==='TEACHER'&&!!className!==!!subject){authErr='Hãy chọn cả Lớp và Môn học, hoặc để trống cả hai.';render();return}
   if(suRole==='TEACHER'&&className&&!educmindClassIsValid(className)){authErr='Hãy chọn lớp trong danh mục hiện tại.';render();return}
   if(suRole==='TEACHER'&&subject&&!educmindSubjectIsValid(subject)){authErr='Hãy chọn môn học trong danh sách.';render();return}
+  const accountStatus=await getAccountAuthStatus(email);
+  if(accountStatus?.exists){
+    if(accountStatus.locked){authErr='Tài khoản với email này đã bị khóa. Không thể đăng ký hoặc sử dụng email này.'}
+    else authErr='Email này đã có tài khoản. Hãy đăng nhập hoặc dùng chức năng Quên mật khẩu.';
+    render();
+    return;
+  }
   backendBusy=true;authErr='';authMsg='';render();
   const metadata={full_name:name,role:suRole};
   if(suRole==='TEACHER'&&className&&subject){metadata.teacher_class_name=className;metadata.teacher_subject_name=subject}
@@ -92,6 +114,10 @@ async function activateBackendSession(session,isNewAccount=false){
   if(error||!profile){
     await supabaseClient.auth.signOut();
     authErr='Không đọc được hồ sơ tài khoản'+(error?': '+backendErrorText(error):'. Tài khoản chưa được thiết lập đầy đủ.');render();return;
+  }
+  if(profile.account_locked){
+    await supabaseClient.auth.signOut();
+    authErr='Tài khoản với email này đã bị khóa. Không thể đăng nhập hoặc yêu cầu đặt lại mật khẩu.';render();return;
   }
   const sessionRole=profile.role==='ADMIN'?'A':profile.role==='TEACHER'?'T':profile.role==='STUDENT'?'S':'';
   if(!sessionRole){

@@ -16,8 +16,7 @@ const DB_REPORT_CFG = {
   topWeak: 5,                           // số mục tiêu cần củng cố nêu trong báo cáo
 };
 
-/* ---- thông tin đơn vị in trên báo cáo (lưu trong trình duyệt) ---- */
-const DB_REPORT_ORG_KEY = 'educmind.report.org';
+/* ---- thông tin đơn vị in trên báo cáo (lưu theo tài khoản) ---- */
 const DB_REPORT_ORG_FIELDS = [
   { key: 'parent', label: 'Cơ quan chủ quản', ph: 'VD: SỞ GIÁO DỤC VÀ ĐÀO TẠO …' },
   { key: 'school', label: 'Tên trường', ph: 'VD: TRƯỜNG THPT …' },
@@ -28,8 +27,8 @@ const DB_REPORT_ORG_FIELDS = [
   { key: 'position', label: 'Chức danh', ph: 'Giáo viên bộ môn' },
   { key: 'recipient', label: 'Kính gửi', ph: 'Tổ trưởng chuyên môn và Ban Giám hiệu nhà trường' },
 ];
-function dbRepOrgLoad() { try { return JSON.parse(localStorage.getItem(DB_REPORT_ORG_KEY) || '{}') || {}; } catch (_) { return {}; } }
-function dbRepOrgSave(o) { try { localStorage.setItem(DB_REPORT_ORG_KEY, JSON.stringify(o)); } catch (_) { /* bỏ qua nếu bị chặn lưu trữ */ } }
+function dbRepOrgLoad() { return window.EducMindUserPreferences.get('report_org', {}); }
+async function dbRepOrgSave(o) { await window.EducMindUserPreferences.set({report_org:o}); }
 function dbRepOrg() {
   const o = dbRepOrgLoad(), me = DB.me || {};
   return {
@@ -40,7 +39,11 @@ function dbRepOrg() {
     recipient: o.recipient || 'Tổ trưởng chuyên môn và Ban Giám hiệu nhà trường',
   };
 }
-DB_ACT.reportOrg = (el) => { const o = dbRepOrgLoad(); o[el.dataset.field] = String(el.value || '').trim(); dbRepOrgSave(o); };
+DB_ACT.reportOrg = async (el) => {
+  const o = {...dbRepOrgLoad()};
+  o[el.dataset.field] = String(el.value || '').trim();
+  await dbRepOrgSave(o);
+};
 function dbRepOrgForm() {
   if (!dbIsTeacher()) return '';
   const o = dbRepOrgLoad();

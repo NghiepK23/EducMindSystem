@@ -23,7 +23,7 @@ const DB_NAV_A = [
   ['', [['home', 'Tổng quan', 'dashboard']]],
   ['Quản trị', [['adminAccounts', 'Tài khoản', 'classes'], ['adminClasses', 'Lớp học', 'lessons']]],
   ['Thông báo & Phản hồi', [['adminNotifications', 'Gửi thông báo', 'bell'], ['adminFeedback', 'Gợi ý và phản hồi', 'send']]],
-  ['Hệ thống', [['adminLogs', 'Nhật ký', 'trend'], ['settings', 'Cài đặt', 'settings']]],
+  ['Hệ thống', [['adminLogs', 'Nhật ký', 'trend'], ['adminAiGovernance', 'AI Control Center', 'aiControl'], ['userGuide', 'Hướng dẫn sử dụng', 'questions'], ['settings', 'Cài đặt', 'settings']]],
 ];
 let DB_ADMIN_SETTINGS_TAB = 'personal';
 let DB_TEACHER_SETTINGS_TAB = 'personal';
@@ -102,7 +102,8 @@ DB_PAGES.settings = {
   },
   view(d) {
     if (dbIsAdmin()) {
-      const activeTab = dbUiTab('selectAdminSettingsTab', DB_ADMIN_SETTINGS_TAB) === 'catalog' ? 'catalog' : 'personal';
+      const activeTab = DB.arg?.buddy === '1' ? 'personal'
+        : dbUiTab('selectAdminSettingsTab', DB_ADMIN_SETTINGS_TAB) === 'catalog' ? 'catalog' : 'personal';
       return `<div class="folder-tabs split-2 db-settings-tabs" role="tablist" aria-label="Các mục cài đặt">
           <button id="db-settings-tab-personal" type="button" role="tab" aria-selected="${activeTab === 'personal'}" aria-controls="db-settings-panel-personal" data-act="selectAdminSettingsTab" data-tab="personal">Tùy chỉnh cá nhân</button>
           <button id="db-settings-tab-catalog" type="button" role="tab" aria-selected="${activeTab === 'catalog'}" aria-controls="db-settings-panel-catalog" data-act="selectAdminSettingsTab" data-tab="catalog">Quản lý danh mục</button>
@@ -116,7 +117,8 @@ DB_PAGES.settings = {
     }
     if (dbIsTeacher()) {
       const savedTab = dbUiTab('selectTeacherSettingsTab', DB_TEACHER_SETTINGS_TAB);
-      const activeTab = ['personal', 'learning', 'sharing'].includes(savedTab)
+      const activeTab = DB.arg?.buddy === '1' ? 'personal'
+        : ['personal', 'learning', 'sharing'].includes(savedTab)
         ? savedTab
         : 'personal';
       return `<div class="folder-tabs split-3 db-settings-tabs db-progress-tabs" role="tablist" aria-label="Các mục cài đặt">
@@ -908,11 +910,18 @@ DB_ACT.openAccount = async () => {
       + (setupRequired ? `<p class="muted" role="alert">Cần chọn Lớp và Môn học trong danh sách để sử dụng các chức năng giáo viên.</p>` : '')
     : dbIsStudent() ? `<div class="field"><span class="db-label">Lớp đang học và môn học</span><div>${classInfo}</div></div>` : '';
   const accountRole = dbIsAdmin() ? 'Quản trị viên' : dbIsTeacher() ? 'Giáo viên' : 'Học sinh';
+  const buddyHonorific = window.EducMindBuddy?.getHonorific?.() || 'Chưa thiết lập';
   dbOpenDialog({
     title: setupRequired ? 'Hoàn tất thông tin giáo viên' : 'Tài khoản',
     okLabel: setupRequired ? 'Lưu thông tin' : 'Lưu thay đổi',
     teacherSetup: setupRequired,
-    body: `<div class="facts"><div><span>Email</span><b>${h(DB.me.email)}</b></div><div><span>Vai trò</span><b>${accountRole}</b></div></div>
+    body: `<div class="facts db-account-facts">
+        <div><span>Email</span><b>${h(DB.me.email)}</b></div>
+        <div><span>Vai trò</span><b>${accountRole}</b></div>
+        <div class="settings-row settings-honorific-row db-account-honorific" role="button" tabindex="0" aria-label="Thay đổi danh xưng, hiện tại ${h(buddyHonorific)}" data-act="editBuddyHonorific" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
+          <span>Danh xưng</span><b>${h(buddyHonorific)}</b>
+        </div>
+      </div>
       ${teacherFields}
       ${dbField('Họ và tên', 'db-acc-name', `<input id="db-acc-name" name="full_name" maxlength="120" value="${h(DB.me.full_name)}" autocomplete="name">`)}
       <div class="field"><span class="db-label">Mật khẩu</span>${dbBtn('Đổi mật khẩu', 'changePassword', {}, 'light')}</div>
@@ -935,10 +944,10 @@ DB_ACT.openAccount = async () => {
           const made = await dbCall(EducMindDB.createClassWithSubject(className, educmindClassGrade(className), null, subject));
           const row = Array.isArray(made) ? made[0] : made;
           if (!row || !row.class_id) throw new Error('Không tạo được lớp cho tài khoản giáo viên.');
+          await window.EducMindUserPreferences.set({selected_class:row.class_id});
           accountClass = { id: row.class_id, name: className, grade: null, school_year: null };
           DB.classId = row.class_id;
           joinCode = row.join_code || '';
-          try { localStorage.setItem('educmind.db.class', DB.classId); } catch (_) {}
         }
         await dbLoadClasses();
         await dbLoadCourse();

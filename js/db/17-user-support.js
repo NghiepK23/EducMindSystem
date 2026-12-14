@@ -29,12 +29,21 @@ DB_PAGES.userGuide = {
   sub: 'Hướng dẫn theo vai trò của bạn trong EducMind.',
   noClass: true,
   load() {
-    if (!dbIsTeacher() && !dbIsStudent()) throw new Error('Chức năng này chỉ dành cho giáo viên và học sinh.');
+    if (!dbIsTeacher() && !dbIsStudent() && !dbIsAdmin()) throw new Error('Chức năng này chỉ dành cho tài khoản EducMind.');
     return {};
   },
   view() {
     const teacher = dbIsTeacher();
-    const sections = teacher ? [
+    const admin = dbIsAdmin();
+    const sections = admin ? [
+      ['Tổng quan hệ thống', `<p>Mở <b>Tổng quan</b> để xem tài khoản, lớp học, học liệu và cảnh báo toàn hệ thống. Các thẻ tổng quan là điểm vào nhanh đến trang quản trị liên quan.</p>`],
+      ['Quản lý tài khoản', `<p>Trong <b>Tài khoản</b>, xem danh sách tài khoản, trạng thái hoạt động, vai trò và khóa/mở khóa tài khoản khi cần. Chỉ thực hiện thay đổi sau khi xác nhận chính xác tài khoản mục tiêu.</p>`],
+      ['Quản lý lớp học', `<p>Trong <b>Lớp học</b>, xem trạng thái lớp, thành viên và cấu hình liên quan. Có thể khóa hoặc mở khóa lớp để kiểm soát quyền truy cập toàn hệ thống.</p>`],
+      ['Thông báo và phản hồi', `<ol><li>Mở <b>Gửi thông báo</b> để tạo thông báo theo vai trò hoặc gửi đến tài khoản cụ thể.</li><li>Kiểm tra tiêu đề, người nhận và tệp đính kèm trước khi gửi.</li><li>Mở <b>Gợi ý và phản hồi</b> để xem góp ý hoặc báo lỗi do người dùng gửi.</li></ol>`],
+      ['Nhật ký và kiểm tra an toàn', `<p>Trong <b>Nhật ký</b>, xem hoạt động quản trị và đối chiếu thời gian, tài khoản, hành động và kết quả. Không chia sẻ nhật ký chứa thông tin người dùng ra ngoài phạm vi vận hành.</p>`],
+      ['AI Control Center', `<p>Mở <b>AI Control Center</b> để xem trạng thái chính sách Buddy, số liệu sử dụng 30 ngày và lịch sử phiên bản. Chỉ lưu chính sách mới kèm lý do thay đổi; khôi phục một phiên bản luôn tạo phiên bản mới thay vì ghi đè.</p>`],
+      ['Cài đặt tài khoản', `<p>Mở <b>Cài đặt</b> để tùy chỉnh giao diện, ảnh nền và thông tin cá nhân. Danh xưng Buddy nên được thiết lập phù hợp vai trò quản trị để Buddy không gọi nhầm.</p>`],
+    ] : teacher ? [
       ['Thiết lập tài khoản, lớp và môn học', `<p>Chọn lớp ở thanh trên để chuyển giữa các lớp. Trong <b>Tài khoản</b>, hoàn tất lớp và môn học để mở các công cụ dành cho giáo viên. Mục <b>Lớp học phụ trách</b> dùng để tạo lớp, quản lý mã tham gia và theo dõi thành viên.</p>`],
       ['Tổ chức nội dung học tập', `<p>Mở <b>Thư mục học tập</b> để tạo chủ đề, bài học, mục tiêu và tài liệu. Sắp xếp mục tiêu theo bài học để hệ thống có thể tổng hợp kết quả và gợi ý học tập chính xác.</p>`],
       ['Tạo và xuất bản bài tập', `<ol><li>Mở <b>Bài tập</b>, tạo bài mới và nhập tiêu đề, hướng dẫn, hạn nộp.</li><li>Chọn câu hỏi từ ngân hàng hoặc nhập từ tệp; dùng bộ lọc và nút chọn tất cả để thao tác nhanh.</li><li>Xem trước nội dung, kiểm tra câu hỏi và sau đó chọn <b>Xuất bản</b> để học sinh nhận bài.</li></ol>`],
@@ -48,7 +57,7 @@ DB_PAGES.userGuide = {
       ['Nhận hỗ trợ', `<p>Dùng <b>Thông báo</b> trên thanh trên để đọc tin nhắn từ giáo viên hoặc quản trị viên. Chọn <b>Góp ý và báo lỗi</b> để mô tả vấn đề, kèm ảnh hoặc video nếu cần; không gửi mật khẩu hay thông tin đăng nhập.</p>`],
     ];
     return `<section class="panel db-user-guide-panel">
-      <h2>Hướng dẫn dành cho ${teacher ? 'giáo viên' : 'học sinh'}</h2>
+      <h2>Hướng dẫn dành cho ${admin ? 'quản trị viên' : teacher ? 'giáo viên' : 'học sinh'}</h2>
       <p class="muted">Chọn từng mục để xem hướng dẫn chi tiết.</p>
       <div class="db-user-guide-sections">${sections.map(([title, content], index) => `<details${index === 0 ? ' open' : ''}>
         <summary>${title}</summary><div class="db-user-guide-content">${content}</div>

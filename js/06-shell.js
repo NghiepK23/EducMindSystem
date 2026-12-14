@@ -1,4 +1,13 @@
 /* Khung và tùy chọn dùng chung cho giao diện Supabase. */
+let settingsBuddyOpen = false;
+
+function toggleBuddySettings(button) {
+  settingsBuddyOpen = !settingsBuddyOpen;
+  button.setAttribute('aria-expanded', String(settingsBuddyOpen));
+  const panel = document.getElementById('settings-buddy-details');
+  if (panel) panel.hidden = !settingsBuddyOpen;
+}
+
 function logout() {
   logged = false;
   role = 'T';
@@ -21,20 +30,57 @@ function toggleSidebar() {
 
 function settingsPanel(database, learningSettings, includeLearning = true) {
   const dark = THEME === 'dark';
+  const buddyAvailable = database && (dbIsTeacher() || dbIsStudent() || dbIsAdmin());
+  const buddyEnabled = buddyAvailable && !!window.EducMindBuddy?.getEnabled?.();
+  const buddyPreferenceReady = buddyAvailable && !!window.EducMindBuddy?.isEnabledReady?.();
   return `<section class="panel settings-card" aria-label="Tùy chọn cài đặt">
     <div class="settings-row">
       <span class="settings-row-icon settings-theme-row-icon">${ic('sun', 20)}${ic('moon', 20)}</span>
-      <div class="settings-row-copy"><h2>Giao diện</h2><p>Chọn chế độ hiển thị phù hợp với bạn.</p></div>
+      <div class="settings-row-copy"><h2>Giao diện</h2><p>Chọn chế độ hiển thị cho tài khoản. Admin có thể thay đổi mặc định toàn hệ thống và ghi đè lựa chọn hiện tại.</p></div>
       <div class="settings-theme-btn" role="group" aria-label="Chọn chế độ hiển thị">
-        <button type="button" class="settings-theme-option" data-noicon="1" onclick="setTheme('light')" aria-label="Bật chế độ sáng" title="Bật chế độ sáng" aria-pressed="${!dark}">${ic('sun', 18)}</button>
-        <button type="button" class="settings-theme-option" data-noicon="1" onclick="setTheme('dark')" aria-label="Bật chế độ tối" title="Bật chế độ tối" aria-pressed="${dark}">${ic('moon', 18)}</button>
+        <button type="button" id="settings-theme-light" class="settings-theme-option" data-noicon="1" onclick="setTheme('light')" aria-label="Bật chế độ sáng" title="Bật chế độ sáng" aria-pressed="${!dark}">${ic('sun', 18)}</button>
+        <button type="button" id="settings-theme-dark" class="settings-theme-option" data-noicon="1" onclick="setTheme('dark')" aria-label="Bật chế độ tối" title="Bật chế độ tối" aria-pressed="${dark}">${ic('moon', 18)}</button>
       </div>
     </div>
+    ${buddyAvailable ? `<div class="settings-row settings-buddy-row" id="settings-buddy-row" data-buddy-settings-row>
+      <button type="button" class="settings-buddy-trigger" aria-controls="settings-buddy-details" aria-expanded="${settingsBuddyOpen}" onclick="toggleBuddySettings(this)">
+        <span class="settings-row-icon settings-theme-row-icon settings-buddy-row-icon" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/>
+            <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>
+            <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>
+            <path d="M17.599 6.5a3 3 0 0 0 .399-1.375"/>
+            <path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/>
+            <path d="M3.477 10.896a4 4 0 0 1 .585-.396"/>
+            <path d="M19.938 10.5a4 4 0 0 1 .585.396"/>
+            <path d="M6 18a4 4 0 0 1-1.967-.516"/>
+            <path d="M19.967 17.484A4 4 0 0 1 18 18"/>
+          </svg>
+        </span>
+        <span class="settings-row-copy"><span class="settings-buddy-title">EducMind Buddy</span><span class="settings-buddy-description">Cài đặt Buddy và bộ nhớ của bạn.</span></span>
+        <span class="settings-buddy-chevron" aria-hidden="true">${ic('chevronDown', 18)}</span>
+      </button>
+      <div class="settings-buddy-details" id="settings-buddy-details"${settingsBuddyOpen ? '' : ' hidden'}>
+        <div class="settings-buddy-toggle-row">
+          <span class="settings-row-copy"><span class="settings-buddy-title">Bật hoặc tắt Buddy</span><span class="settings-buddy-description">Lựa chọn này được lưu theo tài khoản của bạn.</span></span>
+          <div class="settings-theme-btn settings-buddy-btn" role="group" aria-label="Bật hoặc tắt EducMind Buddy">
+            <button type="button" class="settings-theme-option settings-buddy-option" data-noicon="1" onclick="window.EducMindBuddy.setEnabled(true)" aria-label="Bật Buddy" title="Bật Buddy" aria-pressed="${buddyEnabled}"${buddyPreferenceReady ? '' : ' disabled'}>ON</button>
+            <button type="button" class="settings-theme-option settings-buddy-option" data-noicon="1" onclick="window.EducMindBuddy.setEnabled(false)" aria-label="Tắt Buddy" title="Tắt Buddy" aria-pressed="${!buddyEnabled}"${buddyPreferenceReady ? '' : ' disabled'}>OFF</button>
+          </div>
+        </div>
+        <div class="settings-row settings-buddy-memory-row">
+          <span class="settings-row-icon">${ic('spark', 20)}</span>
+          <div class="settings-row-copy"><h2>Bộ nhớ Buddy</h2><p>Chỉ lưu sở thích khi bạn chủ động bật; có thể xem, xóa hoặc tắt bất cứ lúc nào.</p></div>
+          <button type="button" class="btn light" data-act="editBuddyMemory">Quản lý</button>
+        </div>
+      </div>
+    </div>` : ''}
+    ${database && dbIsAdmin() ? loginAppearanceControls() : ''}
     <div class="settings-row settings-row-background" role="button" tabindex="0" aria-controls="app-bg-panel" aria-expanded="${layer4BgOpen}" onclick="toggleLayer4BgPanel(event)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleLayer4BgPanel(event)}">
       <span class="settings-row-icon">${ic('image', 20)}</span>
       <div class="settings-row-main">
         <div class="settings-row-background-head">
-          <div class="settings-row-copy"><h2>Ảnh nền</h2><p>Tùy chỉnh ảnh nền màn hình chính của bạn.</p></div>
+          <div class="settings-row-copy"><h2>Ảnh nền</h2><p>Ảnh cá nhân của bạn ghi đè hình nền mặc định toàn hệ thống; để trống để dùng mặc định chung.</p></div>
           <div class="settings-background">${layer4BackgroundControls()}</div>
         </div>
       </div>

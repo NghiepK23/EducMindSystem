@@ -378,8 +378,6 @@ const DbAssignmentSfx = (() => {
 })();
 
 const DbAssignmentMusic = (() => {
-  const trackStorageKey = 'educmind.assignment.sound.track';
-  const customNameStorageKey = 'educmind.assignment.sound.custom-name';
   const tracks = {
     music01: 'assets/sounds/music01.mp3',
     music02: 'assets/sounds/music02.mp3',
@@ -409,15 +407,9 @@ const DbAssignmentMusic = (() => {
   }
   function loadSelectedTrack() {
     const scope = preferenceScope();
-    if (scope === selectedScope) return;
     selectedScope = scope;
-    selectedTrack = 'music01';
-    try {
-      const savedTrack = localStorage.getItem(preferenceKey(trackStorageKey, scope));
-      if (savedTrack === 'none' || savedTrack === 'music01' || savedTrack === 'music02' || savedTrack === 'custom') selectedTrack = savedTrack;
-    } catch (error) {
-      console.error('Không đọc được tùy chọn âm thanh:', error);
-    }
+    const savedTrack = window.EducMindUserPreferences?.get('assignment_track', 'music01');
+    selectedTrack = ['none','music01','music02','custom'].includes(savedTrack) ? savedTrack : 'music01';
   }
   function openSoundDb() {
     if (!window.indexedDB) return Promise.reject(new Error('Trình duyệt không hỗ trợ lưu tệp âm thanh.'));
@@ -436,16 +428,13 @@ const DbAssignmentMusic = (() => {
     const scope = preferenceScope();
     if (customBlob && customBlobScope === scope) return customBlob;
     if (customBlobLoad && customBlobLoadScope === scope) return customBlobLoad;
-    const key = preferenceKey('assignment-custom', scope);
+    if (!window.EducMindUserPreferences?.get('assignment_custom_sound_path', '')) {
+      throw new Error('Không tìm thấy tệp âm thanh đã tải lên. Hãy tải lại tệp.');
+    }
     const revision = customSoundRevision;
     customBlobLoadScope = scope;
     customBlobLoad = (async () => {
-      const db = await openSoundDb();
-      const blob = await new Promise((resolve, reject) => {
-        const request = db.transaction('sounds', 'readonly').objectStore('sounds').get(key);
-        request.onsuccess = () => resolve(request.result?.blob || null);
-        request.onerror = () => reject(request.error || new Error('Không đọc được âm thanh đã lưu.'));
-      });
+      const blob = await dbCall(EducMindDB.accountPreferenceSoundDownload());
       if (revision !== customSoundRevision) throw new Error('Âm thanh tùy chỉnh đã thay đổi. Hãy chọn lại.');
       if (!blob) throw new Error('Không tìm thấy tệp âm thanh đã tải lên. Hãy tải lại tệp.');
       customBlob = blob;
@@ -576,13 +565,9 @@ const DbAssignmentMusic = (() => {
     }
     ensureYoutubeApi();
   }
-  function saveSelectedTrack(track) {
+  async function saveSelectedTrack(track) {
     loadSelectedTrack();
-    try {
-      localStorage.setItem(preferenceKey(trackStorageKey), track);
-    } catch (error) {
-      throw new Error('Không lưu được lựa chọn âm thanh trên thiết bị này.');
-    }
+    await window.EducMindUserPreferences.set({assignment_track:track});
     selectedTrack = track;
   }
   function stopMusicPlayback() {
@@ -642,48 +627,30 @@ const DbAssignmentMusic = (() => {
       throw new Error('Âm thanh được chọn không hợp lệ.');
     }
     if (track === 'custom') await loadCustomSound();
-    saveSelectedTrack(track);
+    await saveSelectedTrack(track);
     if (gameActive) await startAssignmentMusic();
   }
   async function saveCustomAssignmentSound(file) {
     if (!file || (file.type && !file.type.startsWith('audio/'))) {
       throw new Error('Chọn một tệp âm thanh hợp lệ.');
     }
+    if (file.size > 15 * 1024 * 1024) throw new Error('Tệp âm thanh cần nhỏ hơn 15 MB.');
     const scope = preferenceScope();
-    const key = preferenceKey('assignment-custom', scope);
     customSoundRevision++;
     customBlobLoad = null;
     customBlobLoadScope = '';
-    const db = await openSoundDb();
-    await new Promise((resolve, reject) => {
-      const transaction = db.transaction('sounds', 'readwrite');
-      transaction.objectStore('sounds').put({ blob: file, name: file.name }, key);
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error || new Error('Không lưu được tệp âm thanh.'));
-      transaction.onabort = () => reject(transaction.error || new Error('Không lưu được tệp âm thanh.'));
+    await dbCall(EducMindDB.accountPreferenceSoundUpload(file));
+    await window.EducMindUserPreferences.set({
+      assignment_custom_sound_path:`${scope}/assignment-custom-sound`,
+      assignment_custom_sound_name:file.name,
     });
     customBlob = file;
     customBlobScope = scope;
-    try {
-      localStorage.setItem(preferenceKey(customNameStorageKey, scope), file.name);
-    } catch (error) {
-      throw new Error('Đã tải tệp lên nhưng không lưu được tên tệp trên thiết bị.');
-    }
-    saveSelectedTrack('custom');
+    await saveSelectedTrack('custom');
   }
   async function removeCustomAssignmentSound() {
     loadSelectedTrack();
-    const scope = preferenceScope();
-    const key = preferenceKey('assignment-custom', scope);
-    const db = await openSoundDb();
-    await new Promise((resolve, reject) => {
-      const transaction = db.transaction('sounds', 'readwrite');
-      transaction.objectStore('sounds').delete(key);
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error || new Error('Không xóa được âm thanh đã tải lên.'));
-      transaction.onabort = () => reject(transaction.error || new Error('Không xóa được âm thanh đã tải lên.'));
-    });
-
+    const path = window.EducMindUserPreferences.get('assignment_custom_sound_path', '');
     customSoundRevision++;
     customBlob = null;
     customBlobScope = '';
@@ -691,18 +658,67 @@ const DbAssignmentMusic = (() => {
     customBlobLoadScope = '';
     const wasSelected = selectedTrack === 'custom';
     if (customUrl) stopMusicPlayback();
+    await window.EducMindUserPreferences.set({
+      assignment_custom_sound_path:'',
+      assignment_custom_sound_name:'',
+      ...(wasSelected ? {assignment_track:'music01'} : {}),
+    });
     if (wasSelected) selectedTrack = 'music01';
-
-    let storageError = null;
-    try {
-      localStorage.removeItem(preferenceKey(customNameStorageKey, scope));
-      if (wasSelected) localStorage.setItem(preferenceKey(trackStorageKey, scope), 'music01');
-    } catch (error) {
-      storageError = new Error('Đã xóa âm thanh nhưng không lưu được tùy chọn trên thiết bị.');
+    if (path) {
+      const {error} = await EducMindDB.accountPreferenceSoundRemove();
+      if (error) throw new Error(error.message || 'Không thể xóa âm thanh trên máy chủ.');
     }
 
     if (wasSelected && gameActive) await startAssignmentMusic();
-    if (storageError) throw storageError;
+  }
+  async function migrateLegacyCustomAssignmentSound(userId, preferences) {
+    if (!window.indexedDB) {
+      if (preferences.assignment_custom_sound_name && !preferences.assignment_custom_sound_path) {
+        throw new Error('Không thể chuyển âm thanh cũ sang tài khoản vì trình duyệt không hỗ trợ IndexedDB.');
+      }
+      return preferences;
+    }
+    const db = await openSoundDb();
+    const key = preferenceKey('assignment-custom', userId);
+    const legacy = await new Promise((resolve, reject) => {
+      const request = db.transaction('sounds', 'readonly').objectStore('sounds').get(key);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error || new Error('Không thể đọc âm thanh cũ.'));
+    });
+    if (!legacy?.blob) return preferences;
+    if (preferences.assignment_custom_sound_path) {
+      await deleteLegacySound(db, key);
+      return preferences;
+    }
+    if (legacy.blob.size > 15 * 1024 * 1024) {
+      throw new Error('Âm thanh cũ vượt quá giới hạn 15 MB; hãy tải lại tệp nhỏ hơn.');
+    }
+    await dbCall(EducMindDB.accountPreferenceSoundUpload(legacy.blob));
+    const saved = await dbCall(EducMindDB.accountPreferencesSet({
+      assignment_custom_sound_path:`${userId}/assignment-custom-sound`,
+      assignment_custom_sound_name:String(legacy.name || '').slice(0,255),
+    }));
+    await deleteLegacySound(db, key);
+    return saved;
+  }
+  function deleteLegacySound(db, key) {
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction('sounds', 'readwrite');
+      transaction.objectStore('sounds').delete(key);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error || new Error('Không thể xóa âm thanh cũ khỏi thiết bị.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Không thể xóa âm thanh cũ khỏi thiết bị.'));
+    });
+  }
+  function resetPreferences() {
+    stopAssignmentMusic();
+    customSoundRevision++;
+    selectedScope = '';
+    selectedTrack = 'music01';
+    customBlob = null;
+    customBlobScope = '';
+    customBlobLoad = null;
+    customBlobLoadScope = '';
   }
   return {
     get assignmentTrack() {
@@ -712,13 +728,14 @@ const DbAssignmentMusic = (() => {
     },
     get customAssignmentSoundName() {
       loadSelectedTrack();
-      try { return localStorage.getItem(preferenceKey(customNameStorageKey)) || ''; }
-      catch (error) { console.error('Không đọc được tên âm thanh đã lưu:', error); return ''; }
+      return window.EducMindUserPreferences?.get('assignment_custom_sound_name', '') || '';
     },
     get assignmentGameActive() { return gameActive; },
     selectAssignmentSound,
     saveCustomAssignmentSound,
     removeCustomAssignmentSound,
+    migrateLegacyCustomAssignmentSound,
+    resetPreferences,
     startAssignmentMusic,
     stopAssignmentMusic,
   };

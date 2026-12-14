@@ -7,8 +7,19 @@ async function dbLoadContent() {
   const [topics, lessons, resources] = await Promise.all([dbCall(EducMindDB.listTopics(DB.course.id)), dbCall(EducMindDB.listLessons(DB.course.id)), dbCall(EducMindDB.listResources(DB.course.id))]);
   const topicIds = new Set(topics.map((t) => t.id));
   const live = lessons.filter((l) => topicIds.has(l.topic_id));
-  const objectives = await dbCallIn(EducMindDB.listObjectives, live.map((l) => l.id));
-  return { topics, lessons: live, objectives, resources };
+  const [objectives, ingestion] = await Promise.all([
+    dbCallIn(EducMindDB.listObjectives, live.map((l) => l.id)),
+    dbIsTeacher()
+      ? dbCall(EducMindDB.listBuddyResourceIngestion(resources.filter(r => r.kind === 'FILE').map(r => r.id)))
+      : Promise.resolve([]),
+  ]);
+  const statusById = new Map(ingestion.map(item => [item.resource_id,item]));
+  const mappedResources=resources.map(resource => ({...resource,ingestion:statusById.get(resource.id)||null}));
+  if(dbIsTeacher())dbScheduleBuddyResourceIngestion(mappedResources);
+  return {
+    topics, lessons: live, objectives,
+    resources:mappedResources,
+  };
 }
 async function dbLoadStudentLessonUnlockStates() {
   if (dbIsTeacher() || !DB.course) return {};
@@ -110,7 +121,8 @@ function dbContentRootView(d, lessonsBy, objBy) {
       <input id="db-content-search" type="search" data-input="filterContentTopics" placeholder="Tìm chủ đề, bài học hoặc mục tiêu">
     </div><span class="sr" id="db-content-filter-count" role="status"></span>` : '';
   return `<section class="panel" aria-labelledby="db-h-topic">
-    <div class="row between db-folder-heading"><div><h2 id="db-h-topic">Chủ đề học tập</h2></div>
+    <div class="row between db-folder-heading db-content-folder-heading"><div><h2 id="db-h-topic">Chủ đề học tập</h2></div>
+      ${search}
       <details class="db-topic-create"><summary class="btn icon-only" aria-label="Tạo chủ đề" title="Tạo chủ đề">${ic('plus', 18)}<span class="sr">Tạo chủ đề</span></summary>
         <form data-act="createTopic" class="db-form-row" novalidate>
           ${dbField('Tên chủ đề mới', 'db-new-topic', `<input id="db-new-topic" name="title" maxlength="200" placeholder="Ví dụ: Mạng máy tính" data-input="topicTitleInput" aria-describedby="db-new-topic-error" required><div id="db-new-topic-error" class="db-inline-field-error" role="status" aria-live="polite" hidden></div>`)}
@@ -118,7 +130,6 @@ function dbContentRootView(d, lessonsBy, objBy) {
         </form>
       </details>
     </div>
-    ${search}
     <div class="db-topic-list" id="db-content-topic-list" data-sort-scope="topics" aria-label="Danh sách chủ đề">${cards || `<div class="folder-empty">Chưa có chủ đề. Tạo chủ đề để bắt đầu xây dựng nội dung.</div>`}</div>
     ${d.topics.length ? '<div class="folder-empty db-content-filter-empty" id="db-content-filter-empty" hidden>Không tìm thấy chủ đề, bài học hoặc mục tiêu phù hợp.</div>' : ''}
   </section>`;
@@ -280,10 +291,28 @@ function dbLessonResources(l, resources) {
     const isLink = r.kind === 'LINK';
     const yt = isLink ? dbYoutubeId(r.url) : '';
     const meta = isLink ? (yt ? 'YouTube' : 'Liên kết') : (r.file_size_bytes == null ? '' : dbFileSize(r.file_size_bytes));
+    const canIndex = !isLink && dbResourceIndexSupported(r.file_name,r.mime_type);
+    const indexed = r.ingestion?.status === 'READY';
+    const pending = r.ingestion?.status === 'PENDING';
+    const ingestionProgress = pending ? dbBuddyResourceIngestionProgress(r.id) : null;
+    const progressPercent = ingestionProgress?.percent || 0;
+    const progressLabel = ingestionProgress?.message === 'Đang chờ xử lý'
+      ? 'Đang chờ xử lý' : 'Đang xử lý Buddy';
+    const indexButton = canIndex && dbIsTeacher()
+      ? (() => {
+        const failed = r.ingestion?.status === 'FAILED';
+        const indexLabel = indexed
+          ? `Buddy đã đọc ${r.ingestion.chunk_count} phần. Lập chỉ mục lại`
+          : pending ? `${r.file_name}: ${progressLabel} Buddy: ${progressPercent}%`
+            : failed ? 'Buddy chưa đọc được tệp. Thử lập chỉ mục lại' : 'Lập chỉ mục cho Buddy';
+        const icon = indexed ? ic('check', 17) : pending ? '' : ic(failed ? 'alert' : 'search', 17);
+        return `<button type="button" class="btn light mini icon-only db-file-index-btn${indexed ? ' is-ready' : pending ? ' is-pending' : failed ? ' is-failed' : ''}" data-iconified="1" data-act="indexResource" data-id="${h(r.id)}"${pending ? ` data-buddy-resource-id="${h(r.id)}" data-buddy-resource-name="${h(r.file_name)}" aria-busy="true" disabled style="--db-index-progress:${progressPercent}%"` : ''} aria-label="${h(indexLabel)}" title="${h(indexLabel)}">${pending ? `<span class="db-file-index-ring" aria-hidden="true"></span><span class="db-file-index-percent" aria-live="polite" aria-atomic="true">${progressPercent}%</span>` : `${icon}<span class="sr">${h(indexLabel)}</span>`}</button>`;
+      })()
+      : '';
     return `<li class="db-file">
     <span class="db-file-name">${ic(isLink && yt ? 'play' : 'overview', 14)}<span class="db-file-title">${h(r.file_name)}</span>${isLink ? `<span class="muted db-file-url">${h(String(r.url || '').replace(/^https?:\/\//, '').slice(0, 60))}</span>` : ''}</span>
     <span class="muted db-file-meta">${meta}</span>
-    <span class="row db-file-actions">${dbBtn('Xem trước', 'previewResource', { kind: isLink ? 'LINK' : 'FILE', path: r.storage_path || '', url: r.url || '', name: r.file_name, mime: r.mime_type || '' }, 'light mini')}${isLink
+    <span class="row db-file-actions">${indexButton}${dbBtn('Xem trước', 'previewResource', { kind: isLink ? 'LINK' : 'FILE', path: r.storage_path || '', url: r.url || '', name: r.file_name, mime: r.mime_type || '' }, 'light mini')}${isLink
       ? dbBtn('Mở', 'openResourceLink', { url: r.url }, 'light mini')
       : dbBtn('Tải xuống', 'downloadResource', { path: r.storage_path, name: r.file_name }, 'light mini')}${dbIsTeacher() ? dbBtn('Xóa', 'deleteResource', { id: r.id, name: r.file_name }, 'light mini danger-soft') : ''}</span>
   </li>`;
@@ -291,7 +320,7 @@ function dbLessonResources(l, resources) {
   return `<div class="db-files"><span class="db-label">Tài liệu${dbIsTeacher() ? '' : ' của bài học'}</span>
     ${dbIsTeacher() ? `<form data-act="uploadResource" data-lesson="${h(l.id)}" class="db-form-row db-add-row db-resource-upload-form" novalidate>
       <input type="file" id="db-rf-${h(l.id)}" name="file" class="db-input-file" aria-label="Chọn tệp tài liệu cho bài học ${h(l.title)}">
-      <button type="submit" class="btn light icon-only" aria-label="Tải tài liệu lên" title="Tải tài liệu lên">${ic('upload', 18)}<span class="sr">Tải tài liệu lên</span></button>${dbInfo('Hỗ trợ mọi định dạng (doc, xlsx, pptx, tệp code, video, âm thanh…), tối đa 50 MB.', 'Định dạng và dung lượng tệp')}${dbFormError()}
+    <button type="submit" class="btn light icon-only" aria-label="Tải tài liệu lên" title="Tải tài liệu lên">${ic('upload', 18)}<span class="sr">Tải tài liệu lên</span></button>${dbInfo('Tối đa 50 MB/tệp. Sau khi upload, Buddy xử lý nền ngay trong trình duyệt và tiếp tục ở lần mở sau nếu còn dang dở. Trạng thái hiển thị phần trăm tiến độ ước tính. Hỗ trợ OCR 20 trang scan PDF, 24 hình PPTX/DOCX và media tối đa 10 phút. Lần đầu cần tải mô hình; nội dung media không gửi đến dịch vụ AI.', 'Định dạng và dung lượng tệp')}${dbFormError()}
     </form>
     <form data-act="addResourceLink" data-lesson="${h(l.id)}" class="db-form-row db-add-row" novalidate>
       ${dbField('Thêm liên kết (YouTube, Canva, trang web…)', 'db-rl-' + h(l.id), `<input id="db-rl-${h(l.id)}" name="url" type="url" placeholder="https://…" required>`)}
@@ -762,6 +791,14 @@ DB_ACT.uploadResource = (form) => dbRun(form, async () => {
     try {
       const created = await dbCall(EducMindDB.createResource({ course_id: course.id, lesson_id: form.dataset.lesson, file_name: String(file.name).slice(0, 200), storage_path: path, file_size_bytes: file.size, mime_type: file.type || 'application/octet-stream', uploaded_by: sess.userId }));
       resourceCreated = true;
+      if (dbResourceIndexSupported(file.name,file.type)) {
+        try {
+          await dbCall(EducMindDB.queueBuddyResourceIngestion(created.id));
+        } catch (queueError) {
+          throw new Error(`Tệp đã tải lên và vẫn được giữ trong kho, nhưng chưa đưa được vào hàng xử lý nền Buddy: ${queueError.message}`);
+        }
+        dbRememberBuddyResourceFile(created.id,file);
+      }
       await dbSyncSharedResourceFiles(DB.classId, { itemType: 'RESOURCE', itemId: created.id });
     } catch (e) {
       if (!resourceCreated) {
@@ -773,6 +810,18 @@ DB_ACT.uploadResource = (form) => dbRun(form, async () => {
     dbUploadHide();
   }
 }, 'Đã tải tài liệu lên.');
+DB_ACT.indexResource = (el) => {
+  const resource = (DB.data?.resources || []).find(item => item.id === el.dataset.id);
+  if (!resource || resource.kind !== 'FILE' || !dbResourceIndexSupported(resource.file_name,resource.mime_type))
+    return dbShowError(new Error('Tệp này chưa được hỗ trợ để lập chỉ mục Buddy.'),el);
+  return dbRun(el,async () => {
+    try {
+      await dbCall(EducMindDB.queueBuddyResourceIngestion(resource.id));
+    } catch (queueError) {
+      throw new Error(`Tài liệu vẫn được giữ nguyên nhưng chưa thể đưa vào hàng xử lý nền Buddy: ${queueError.message}`);
+    }
+  },'Đã đưa tài liệu vào hàng xử lý nền cho Buddy.');
+};
 DB_ACT.deleteResource = (el) => {
   const r = (DB.data.resources || []).find((x) => x.id === el.dataset.id);
   if (!r) return;
@@ -1028,8 +1077,9 @@ DB_PAGES.lessons = {
       <span class="sr" id="db-student-lesson-filter-count" role="status"></span>`;
     return (d.settingsSchemaMissing ? `<div class="notice" role="status"><div>Đang dùng ngưỡng mặc định. Giáo viên cần áp dụng các migration cài đặt học tập mới nhất, gồm <code>20261207100000_unlock_lessons_from_assignment_results.sql</code>.</div></div>` : '')
       + `<section class="panel" aria-labelledby="db-h-student-topic">
-        <div class="row between db-folder-heading"><div><h2 id="db-h-student-topic">Chủ đề học tập</h2><p class="lead">${topics.length} chủ đề · ${publishedLessons.length} bài học · ${objectiveCount} mục tiêu</p></div></div>
-        ${search}
+        <div class="row between db-folder-heading db-student-lesson-heading"><div><h2 id="db-h-student-topic">Chủ đề học tập</h2><p class="lead">${topics.length} chủ đề · ${publishedLessons.length} bài học · ${objectiveCount} mục tiêu</p></div>
+          ${search}
+        </div>
         <div class="db-topic-list" id="db-student-topic-list" data-unlock-filter="all" data-objectives-filter="all" data-sort="original" aria-label="Danh sách chủ đề">${topicRows}</div>
         <div class="folder-empty db-content-filter-empty" id="db-student-lesson-filter-empty" hidden>Không tìm thấy chủ đề, bài học hoặc mục tiêu phù hợp.</div>
       </section>`;

@@ -1,10 +1,19 @@
 /* EducMind · js/33-login-screen.js
    Màn hình đăng nhập (authHtml), ảnh nền đăng nhập và ảnh nền ứng dụng. */
 const LOGIN_BG_KEY='educmind.login.background.v1';
+const LOGIN_CARD_THEME_KEY='educmind.login-card.theme';
 const DEFAULT_BACKGROUND_URL='assets/pictures/background.png';
 let authBgOpen=false;
-function loginBgValue(){try{return localStorage.getItem(LOGIN_BG_KEY)||''}catch(e){return ''}}
+let loginAppearance={background:'',card_theme:'light'};
+let loginAppearanceLoaded=false;
+let loginAppearanceLoading=null;
+let loginAppearanceLegacyMigrated=false;
+let systemAppearanceChannel=null;
+function loginBgValue(){return loginAppearance.background||''}
+function loginCardDarkEnabled(){return loginAppearance.card_theme==='dark'}
 function applyLoginBackground(){
+  const card=document.querySelector('.login');
+  if(card)card.classList.toggle('login-dark',loginCardDarkEnabled());
   const el=document.querySelector('.login-wrap');if(!el)return;
   const src=loginBgValue();
   if(!src){
@@ -18,7 +27,104 @@ function applyLoginBackground(){
   el.style.backgroundImage='linear-gradient(135deg,rgba(11,22,40,.10),rgba(11,22,40,.02)),url("'+escaped+'")';
   el.style.backgroundPosition='center,center';el.style.backgroundSize='cover,cover';el.style.backgroundRepeat='no-repeat,no-repeat';
 }
-function loginBgStatus(message){const el=document.getElementById('login-bg-status');if(el)el.textContent=message}
+function validLoginAppearance(value){
+  return value&&typeof value==='object'&&!Array.isArray(value)
+    &&typeof value.background==='string'
+    &&typeof value.card_theme==='string'
+    &&['light','dark'].includes(value.card_theme)
+    &&value.background.length<=6000000
+    &&(!value.background||/^(https?:\/\/|data:image\/(jpeg|png|webp|gif);base64,)/i.test(value.background));
+}
+function stopSystemAppearanceUpdates(){
+  if(!systemAppearanceChannel)return;
+  const channel=systemAppearanceChannel;
+  systemAppearanceChannel=null;
+  void supabaseClient.removeChannel(channel).catch(error=>console.error('Không thể dừng đồng bộ giao diện hệ thống:',error));
+}
+function startSystemAppearanceUpdates(){
+  stopSystemAppearanceUpdates();
+  if(!dbActive()||!supabaseClient)return;
+  systemAppearanceChannel=supabaseClient.channel(`system-appearance:${DB.me.id}`)
+    .on('postgres_changes',{
+      event:'*',schema:'public',table:'system_appearance_events',filter:'singleton=eq.true',
+    },()=>refreshSystemAppearance())
+    .subscribe(status=>{
+      if(status==='CHANNEL_ERROR'||status==='TIMED_OUT') {
+        console.error('Không thể đăng ký cập nhật giao diện toàn hệ thống:',status);
+      }
+    });
+}
+async function refreshSystemAppearance(){
+  try{
+    await window.EducMindUserPreferences.refresh();
+    await loadLoginAppearance({refresh:true});
+    const savedTheme=window.EducMindUserPreferences.get('theme');
+    THEME=savedTheme==='light'||savedTheme==='dark'?savedTheme:SYSTEM_THEME;
+    applyTheme();
+    applyLayer4Background();
+    render();
+  }catch(error){
+    console.error('Không thể đồng bộ giao diện toàn hệ thống:',error);
+    toast(`Không thể đồng bộ giao diện toàn hệ thống: ${backendErrorText(error)}`);
+  }
+}
+function applyFirstLoginAppearance(){
+  const screen=document.querySelector('.first-setup-screen');
+  if(!screen)return;
+  screen.classList.toggle('first-setup-login-dark',THEME==='dark');
+  const personalBackground=firstLoginSetupRequired()?'':layer4BackgroundUrl(layer4BackgroundData());
+  const globalBackground=layer4BackgroundUrl(loginBgValue());
+  const background=personalBackground||globalBackground||new URL(DEFAULT_BACKGROUND_URL,document.baseURI).href;
+  screen.style.backgroundImage=`linear-gradient(135deg,rgba(11,22,40,.10),rgba(11,22,40,.02)),url("${background}")`;
+  screen.style.backgroundPosition='center,center';
+  screen.style.backgroundSize='cover,cover';
+  screen.style.backgroundRepeat='no-repeat,no-repeat';
+}
+async function migrateLegacyLoginAppearance(){
+  if(loginAppearanceLegacyMigrated||!dbIsAdmin())return;
+  let background=null,cardTheme=null;
+  try{
+    background=localStorage.getItem(LOGIN_BG_KEY);
+    cardTheme=localStorage.getItem(LOGIN_CARD_THEME_KEY);
+  }catch(error){
+    console.warn('Không thể đọc tùy chọn màn hình đăng nhập cũ:',error);
+    return;
+  }
+  if(background===null&&cardTheme===null){loginAppearanceLegacyMigrated=true;return}
+  if(!loginAppearance.background&&loginAppearance.card_theme==='light'){
+    const migratedBackground=background||'';
+    const migratedTheme=cardTheme==='dark'?'dark':'light';
+    await saveLoginAppearance(migratedBackground,migratedTheme);
+  }
+  try{
+    localStorage.removeItem(LOGIN_BG_KEY);
+    localStorage.removeItem(LOGIN_CARD_THEME_KEY);
+  }catch(error){
+    console.warn('Không thể xóa tùy chọn màn hình đăng nhập cũ:',error);
+    return;
+  }
+  loginAppearanceLegacyMigrated=true;
+}
+async function loadLoginAppearance({migrateLegacy=false,refresh=false}={}){
+  if(loginAppearanceLoading){
+    await loginAppearanceLoading;
+  }else if(!loginAppearanceLoaded||refresh){
+    loginAppearanceLoading=(async()=>{
+      const value=await dbCall(EducMindDB.loginAppearanceGet());
+      if(!validLoginAppearance(value))throw new Error('Dữ liệu giao diện đăng nhập không hợp lệ.');
+      loginAppearance={background:value.background,card_theme:value.card_theme};
+      loginAppearanceLoaded=true;
+      setSystemTheme(loginAppearance.card_theme);
+      applyLoginBackground();
+      applyLayer4Background();
+    })();
+    try{await loginAppearanceLoading}
+    finally{loginAppearanceLoading=null}
+  }
+  if(migrateLegacy)await migrateLegacyLoginAppearance();
+  return loginAppearance;
+}
+function loginBgStatus(message,id='login-bg-status'){const el=document.getElementById(id);if(el)el.textContent=message}
 function toggleLoginBgPanel(){
   const panel=document.getElementById('login-bg-panel'),btn=document.getElementById('login-bg-trigger');if(!panel)return;
   authBgOpen=!authBgOpen;panel.hidden=!authBgOpen;if(btn)btn.setAttribute('aria-expanded',String(authBgOpen));
@@ -40,9 +146,29 @@ document.addEventListener('keydown',(event)=>{
   if(authBgOpen)closeLoginBgPanel();
   if(layer4BgOpen)closeLayer4BgPanel();
 });
-function storeLoginBackground(value){
-  try{localStorage.setItem(LOGIN_BG_KEY,value);applyLoginBackground();loginBgStatus('Nền đăng nhập đã được cập nhật và lưu trên thiết bị này.');return true}
-  catch(e){loginBgStatus('Không lưu được ảnh nền. Hãy dùng ảnh nhỏ hơn hoặc giải phóng dung lượng trình duyệt.');return false}
+async function saveLoginAppearance(background,cardTheme=loginAppearance.card_theme){
+  if(!dbIsAdmin())throw new Error('Chỉ quản trị viên mới có thể thay đổi giao diện mặc định toàn hệ thống.');
+  const saved=await dbCall(EducMindDB.loginAppearanceSet(background,cardTheme));
+  if(!validLoginAppearance(saved))throw new Error('Không xác nhận được giao diện đăng nhập đã lưu.');
+  loginAppearance={background:saved.background,card_theme:saved.card_theme};
+  loginAppearanceLoaded=true;
+  window.EducMindUserPreferences?.clearAppearanceOverrides();
+  setSystemTheme(loginAppearance.card_theme);
+  applyLoginBackground();
+  applyLayer4Background();
+  updateLoginAppearanceControls();
+  return true;
+}
+async function storeLoginBackground(value){
+  try{
+    await saveLoginAppearance(value);
+    loginBgStatus('Ảnh nền đăng nhập dùng chung đã được cập nhật.');
+    return true;
+  }catch(error){
+    console.error('Không lưu được ảnh nền đăng nhập dùng chung:',error);
+    loginBgStatus(`Không lưu được ảnh nền: ${backendErrorText(error)}`);
+    return false;
+  }
 }
 function loginBgImageUrl(raw){
   const u=new URL(raw),host=u.hostname.toLowerCase();if(!['http:','https:'].includes(u.protocol))throw new Error('protocol');
@@ -63,24 +189,83 @@ function applyLoginBgUrl(){
   probe.src=url;
 }
 function uploadLoginBg(file){
-  if(!file)return;if(!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)){loginBgStatus('Hãy chọn ảnh PNG, JPG, WEBP hoặc GIF.');return}
+  if(!file)return;
+  if(!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)){loginBgStatus('Hãy chọn ảnh PNG, JPG, WEBP hoặc GIF.');return}
   if(file.size>15*1024*1024){loginBgStatus('Ảnh tải lên cần nhỏ hơn 15 MB.');return}
-  const reader=new FileReader();reader.onerror=()=>loginBgStatus('Không đọc được tệp ảnh.');
+  const reader=new FileReader();
+  reader.onerror=()=>loginBgStatus('Không đọc được tệp ảnh.');
   reader.onload=()=>{const img=new Image();img.onerror=()=>loginBgStatus('Tệp này không phải ảnh hợp lệ.');img.onload=()=>{
-    try{const maxW=1920,maxH=1200,scale=Math.min(1,maxW/img.naturalWidth,maxH/img.naturalHeight),w=Math.max(1,Math.round(img.naturalWidth*scale)),h=Math.max(1,Math.round(img.naturalHeight*scale)),canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const cx=canvas.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,w,h);cx.drawImage(img,0,0,w,h);storeLoginBackground(canvas.toDataURL('image/jpeg',.84))}
-    catch(e){loginBgStatus('Không thể xử lý ảnh này. Hãy thử PNG, JPG hoặc WEBP khác.')}
-  };img.src=String(reader.result||'')};reader.readAsDataURL(file)
+    try{
+      const maxW=1920,maxH=1200,scale=Math.min(1,maxW/img.naturalWidth,maxH/img.naturalHeight),
+        w=Math.max(1,Math.round(img.naturalWidth*scale)),h=Math.max(1,Math.round(img.naturalHeight*scale)),
+        canvas=document.createElement('canvas');
+      canvas.width=w;canvas.height=h;
+      const cx=canvas.getContext('2d');
+      if(!cx)throw new Error('Canvas 2D không khả dụng.');
+      cx.fillStyle='#fff';cx.fillRect(0,0,w,h);cx.drawImage(img,0,0,w,h);
+      storeLoginBackground(canvas.toDataURL('image/jpeg',.84));
+    }catch(error){console.error('Không thể xử lý ảnh nền đăng nhập:',error);loginBgStatus('Không thể xử lý ảnh này. Hãy thử PNG, JPG hoặc WEBP khác.')}
+  };img.src=String(reader.result||'')};
+  reader.readAsDataURL(file);
 }
-function loginBackgroundControls(){return `<div class='login-bg-controls'><button type='button' class='login-bg-trigger' id='login-bg-trigger' aria-expanded='${authBgOpen}' aria-controls='login-bg-panel' onclick='toggleLoginBgPanel()'><span aria-hidden='true'>▧</span> Đổi ảnh nền</button><section class='login-bg-panel' id='login-bg-panel' aria-labelledby='login-bg-title' ${authBgOpen?'':'hidden'}><h2 id='login-bg-title'>Ảnh nền đăng nhập</h2><p>Dán URL ảnh trực tiếp, sau đó nhấn Enter để áp dụng. Với Unsplash hoặc Pexels, hãy dùng liên kết ảnh trực tiếp. Có thể tải ảnh PNG, JPG, WEBP hoặc GIF.</p><label for='login-bg-url'>Liên kết ảnh</label><input id='login-bg-url' type='url' placeholder='https://images.unsplash.com/photo-…' inputmode='url' onkeydown='if(event.key==="Enter"){event.preventDefault();applyLoginBgUrl()}'><div class='login-bg-links'>Tìm ảnh tại <a href='https://unsplash.com/' target='_blank' rel='noopener noreferrer'>Unsplash</a><a href='https://www.pexels.com/' target='_blank' rel='noopener noreferrer'>Pexels</a></div><label for='login-bg-file'>Hoặc tải ảnh lên</label><input id='login-bg-file' type='file' accept='image/png,image/jpeg,image/webp,image/gif' onchange='uploadLoginBg(this.files&&this.files[0]);this.value=""'></section></div>`}
-const LOGIN_CARD_THEME_KEY='educmind.login-card.theme';
-function loginCardDarkEnabled(){try{return localStorage.getItem(LOGIN_CARD_THEME_KEY)==='dark'}catch(e){return false}}
-function loginCardThemeIcon(dark){return dark?`<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='4'/><path d='M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42'/></svg>`:`<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M20.8 13A8.5 8.5 0 0 1 11 3.2 8.7 8.7 0 1 0 20.8 13Z'/><path d='M16.5 3.5v3m-1.5-1.5h3'/></svg>`}
-function loginCardThemeButton(){const dark=loginCardDarkEnabled();return `<button type='button' class='login-theme-toggle' id='login-card-theme-toggle' aria-label='${dark?'Bật chế độ sáng':'Bật chế độ tối'} riêng cho thẻ đăng nhập' title='${dark?'Bật chế độ sáng':'Bật chế độ tối'} cho thẻ đăng nhập' aria-pressed='${dark}' onclick='toggleLoginCardTheme()'>${loginCardThemeIcon(dark)}</button>`}
-function toggleLoginCardTheme(){
-  const card=document.querySelector('.login'),btn=document.getElementById('login-card-theme-toggle');if(!card)return;
-  const dark=!card.classList.contains('login-dark');card.classList.toggle('login-dark',dark);
-  try{localStorage.setItem(LOGIN_CARD_THEME_KEY,dark?'dark':'light')}catch(e){}
-  if(btn){btn.setAttribute('aria-pressed',String(dark));btn.setAttribute('aria-label',(dark?'Bật chế độ sáng':'Bật chế độ tối')+' riêng cho thẻ đăng nhập');btn.title=(dark?'Bật chế độ sáng':'Bật chế độ tối')+' cho thẻ đăng nhập';btn.innerHTML=loginCardThemeIcon(dark)}
+function updateLoginAppearanceControls(){
+  const light=document.getElementById('login-card-theme-light');
+  const dark=document.getElementById('login-card-theme-dark');
+  if(light)light.setAttribute('aria-pressed',String(!loginCardDarkEnabled()));
+  if(dark)dark.setAttribute('aria-pressed',String(loginCardDarkEnabled()));
+}
+async function setLoginCardTheme(theme){
+  if(!['light','dark'].includes(theme))throw new Error('Chế độ thẻ đăng nhập không hợp lệ.');
+  try{
+    loginBgStatus('Đang lưu chế độ sáng/tối mặc định toàn hệ thống…');
+    if(!loginAppearanceLoaded)await loadLoginAppearance();
+    await saveLoginAppearance(loginAppearance.background,theme);
+    loginBgStatus('Đã cập nhật chế độ sáng/tối mặc định toàn hệ thống.');
+  }catch(error){
+    console.error('Không lưu được chế độ sáng/tối mặc định toàn hệ thống:',error);
+    loginBgStatus(`Không lưu được giao diện: ${backendErrorText(error)}`);
+  }
+}
+function loginBackgroundControls(){
+  const light=!loginCardDarkEnabled();
+  return `<div class='login-appearance-admin-controls'>
+    <div class='login-appearance-controls'>
+      <div class='login-appearance-theme-control'>
+        <span class='login-appearance-control-label'>Chế độ sáng/tối toàn hệ thống</span>
+        <div class='settings-theme-btn login-appearance-theme-options' role='group' aria-label='Chế độ sáng tối mặc định toàn hệ thống'>
+          <button type='button' class='settings-theme-option' id='login-card-theme-light' data-noicon='1' aria-label='Đặt chế độ sáng mặc định' title='Chế độ sáng' aria-pressed='${light}' onclick="setLoginCardTheme('light')">${ic('sun',18)}</button>
+          <button type='button' class='settings-theme-option' id='login-card-theme-dark' data-noicon='1' aria-label='Đặt chế độ tối mặc định' title='Chế độ tối' aria-pressed='${!light}' onclick="setLoginCardTheme('dark')">${ic('moon',18)}</button>
+        </div>
+      </div>
+      <div class='login-appearance-background-control'>
+        <span class='login-appearance-control-label'>Hình nền toàn hệ thống</span>
+        <button type='button' class='btn light login-bg-trigger' id='login-bg-trigger' aria-expanded='${authBgOpen}' aria-controls='login-bg-panel' onclick='toggleLoginBgPanel()'>Đổi hình nền chung</button>
+      </div>
+    </div>
+    <section class='login-bg-panel login-bg-settings-panel' id='login-bg-panel' aria-labelledby='login-bg-title' ${authBgOpen?'':'hidden'}>
+      <h3 id='login-bg-title'>Hình nền mặc định toàn hệ thống</h3>
+      <p>Dán URL ảnh trực tiếp hoặc tải ảnh lên. Hình nền này dùng chung cho màn hình xác thực và màn hình chính khi tài khoản chưa đặt ảnh riêng.</p>
+      <label for='login-bg-url'>Liên kết ảnh</label>
+      <input id='login-bg-url' type='url' placeholder='https://images.unsplash.com/photo-…' inputmode='url' onkeydown='if(event.key==="Enter"){event.preventDefault();applyLoginBgUrl()}'>
+      <div class='login-bg-links'>Tìm ảnh tại <a href='https://unsplash.com/' target='_blank' rel='noopener noreferrer'>Unsplash</a><a href='https://www.pexels.com/' target='_blank' rel='noopener noreferrer'>Pexels</a></div>
+      <label for='login-bg-file'>Hoặc tải ảnh lên</label>
+      <input id='login-bg-file' type='file' accept='image/png,image/jpeg,image/webp,image/gif' onchange='uploadLoginBg(this.files&&this.files[0]);this.value=""'>
+      <div class='login-bg-panel-actions'>
+        <button type='button' class='app-bg-default-btn' onclick="storeLoginBackground('')">Dùng nền hệ thống mặc định</button>
+      </div>
+    </section>
+    <p id='login-bg-status' class='app-bg-status' role='status' aria-live='polite'></p>
+  </div>`;
+}
+function loginAppearanceControls(){
+  return `<div class='settings-row login-appearance-row'>
+    <span class='settings-row-icon'>${ic('display',20)}</span>
+    <div class='settings-row-copy'>
+      <h2>Mặc định giao diện toàn hệ thống</h2>
+      <p>Admin quản lý hình nền và chế độ sáng/tối cho toàn hệ thống. Mỗi khi admin thay đổi mặc định, theme và hình nền riêng hiện có của mọi tài khoản sẽ được thay bằng cấu hình mới; người dùng có thể tùy chỉnh lại sau đó.</p>
+      ${loginBackgroundControls()}
+    </div>
+  </div>`;
 }
 function authHtml(){
   document.title='Đăng nhập | EducMind';
@@ -98,14 +283,19 @@ function authHtml(){
   else{
     b=`<h1 id='pageTitle' tabindex='-1'>Đăng nhập</h1><p class='sub'>Đăng nhập bằng email và mật khẩu bạn đã đăng ký.</p>${msg}${err}<form onsubmit='doLogin();return false'><div class='field'><label for='em'>Email</label><input id='em' type='email' value="${h(authEmail)}" autocomplete='username' required></div><div class='field'><label for='pw'>Mật khẩu</label><input id='pw' type='password' autocomplete='current-password' required></div><div class='login-form-options'><button class='btn login-action-forgot' type='button' onclick='goForgot()'>Quên mật khẩu?</button></div><button class='btn login-primary' id='loginBtn' type='submit' ${backendBusy?'disabled':''}>${backendBusy?'Đang đăng nhập…':'Đăng nhập'}</button></form><div class='login-signup-prompt'><span>Chưa có tài khoản?</span><button class='btn login-action-signup' type='button' onclick='goSignup()'>Đăng ký<span aria-hidden='true'>▶</span></button></div>`;
   }
-  app.innerHTML=`<main class='login-wrap${authMode==='signup'?' signup-mode':''}'><div class='login ${loginCardDarkEnabled()?'login-dark':''}'>${logo}${loginCardThemeButton()}${b}</div>${loginBackgroundControls()}</main>`;
+  app.innerHTML=`<main class='login-wrap${authMode==='signup'?' signup-mode':''}'><div class='login ${loginCardDarkEnabled()?'login-dark':''}'>${logo}${b}</div></main>`;
   applyLoginBackground();
+  loadLoginAppearance().catch(error=>console.error('Không tải được giao diện đăng nhập dùng chung:',error));
   return true;
 }
-/* Nền riêng của layer 4, lưu cục bộ theo từng tài khoản giáo viên/học sinh. */
+/* Nền riêng của layer 4, lưu theo tài khoản. */
 let layer4BgOpen=false;
-function layer4BackgroundKey(){return 'educmind.layer4-background:'+String((sess&&sess.email)||'guest').toLowerCase()}
-function layer4BackgroundData(){try{return localStorage.getItem(layer4BackgroundKey())||''}catch(e){return ''}}
+function layer4BackgroundData(){return window.EducMindUserPreferences?.get('background','')||''}
+function layer4BackgroundUrl(value){
+  if(/^data:image\/(?:png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(value))return value;
+  try{const url=new URL(value);if(url.protocol==='http:'||url.protocol==='https:')return url.href}catch(error){}
+  return '';
+}
 function layer4BgStatus(message){const el=document.getElementById('app-bg-status');if(el){el.textContent=message;el.hidden=!message}}
 function toggleLayer4BgPanel(event){
   if(event?.target?.closest?.('.app-bg-panel'))return;
@@ -119,17 +309,24 @@ function closeLayer4BgPanel(){
   if(panel)panel.hidden=true;
   document.querySelector('.settings-row-background')?.setAttribute('aria-expanded','false');
 }
-function storeLayer4Background(value){
-  try{localStorage.setItem(layer4BackgroundKey(),value);applyLayer4Background();layer4BgStatus('Ảnh nền màn hình chính đã được cập nhật và lưu cho tài khoản này.');return true}
-  catch(e){layer4BgStatus('Không lưu được ảnh nền. Hãy dùng ảnh nhỏ hơn hoặc giải phóng dung lượng trình duyệt.');return false}
+async function storeLayer4Background(value){
+  try{
+    await window.EducMindUserPreferences.set({background:value});
+    applyLayer4Background();
+    layer4BgStatus('Ảnh nền màn hình chính đã được cập nhật và lưu vào tài khoản.');
+    return true;
+  }catch(error){
+    console.error('Không lưu được ảnh nền tài khoản:',error);
+    layer4BgStatus(`Không lưu được ảnh nền vào tài khoản: ${backendErrorText(error)}`);
+    return false;
+  }
 }
-function useDefaultLayer4Background(){
-  try{localStorage.removeItem(layer4BackgroundKey())}
-  catch(e){layer4BgStatus('Không thể đặt lại ảnh nền mặc định do trình duyệt không cho phép cập nhật cài đặt.');return}
+async function useDefaultLayer4Background(){
+  if(!await storeLayer4Background(''))return;
   applyLayer4Background();
   const input=document.getElementById('app-bg-url');
   if(input)input.value='';
-  layer4BgStatus('Đã chuyển sang hình nền mặc định.');
+  layer4BgStatus('Đã chuyển sang hình nền mặc định toàn hệ thống.');
 }
 function applyLayer4BgUrl(){
   const input=document.getElementById('app-bg-url'),raw=(input&&input.value||'').trim();if(!raw){layer4BgStatus('Hãy dán liên kết ảnh trực tiếp.');return}
@@ -185,7 +382,7 @@ function layer4BackgroundControls(){
       <h2 id='app-bg-title'>Ảnh nền màn hình chính</h2>
       <details class='db-info app-bg-info'>
         <summary aria-label='Thông tin ảnh nền' title='Thông tin ảnh nền'>${ic('info',18)}</summary>
-        <div class='db-info-popover' role='note'>Nền được lưu riêng cho tài khoản này trên thiết bị. Dán URL ảnh trực tiếp và nhấn Enter hoặc tải ảnh lên.</div>
+        <div class='db-info-popover' role='note'>Ảnh riêng được lưu trong tài khoản và đồng bộ trên các thiết bị. Nếu chưa đặt ảnh riêng, màn hình chính dùng mặc định toàn hệ thống của admin.</div>
       </details>
       <label for='app-bg-url'>Liên kết ảnh</label>
       <input id='app-bg-url' type='url' placeholder='https://images.unsplash.com/photo-…' inputmode='url' onkeydown='if(event.key==="Enter"){event.preventDefault();applyLayer4BgUrl()}'>
@@ -193,16 +390,15 @@ function layer4BackgroundControls(){
       <div class='app-bg-file-row'>
         <input class='app-bg-file-input' id='app-bg-file' type='file' accept='image/png,image/jpeg,image/webp,image/gif' onchange='uploadLayer4Bg(this.files&&this.files[0]);this.value=""'>
         <label class='app-bg-file-label' for='app-bg-file'>${ic('upload',16)} Chọn ảnh từ thiết bị</label>
-        <button type='button' class='app-bg-default-btn' onclick='useDefaultLayer4Background()'>Dùng hình nền mặc định</button>
+        <button type='button' class='app-bg-default-btn' onclick='useDefaultLayer4Background()'>Dùng hình nền mặc định hệ thống</button>
       </div>
       <p id='app-bg-status' class='app-bg-status' role='status' aria-live='polite' hidden></p>
     </section>
   </div>`;
 }
-function applyLayer4Background(){
+function applyLayer4Background({systemDefault=false}={}){
   const appRoot=document.getElementById('app');
   if(!appRoot)return;
-  const data=layer4BackgroundData();
   const layout=appRoot.querySelector('.layout');
   if(layout){
     layout.style.removeProperty('background-image');
@@ -211,8 +407,8 @@ function applyLayer4Background(){
     layout.style.removeProperty('background-repeat');
     layout.style.removeProperty('--layer4-bg-image');
   }
-  let src='';
-  if(/^data:image\/(?:png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(data))src=data;
-  else{try{const url=new URL(data);if(url.protocol==='http:'||url.protocol==='https:')src=url.href}catch(e){}}
-  appRoot.style.setProperty('--layer4-bg-image',`url("${src||new URL(DEFAULT_BACKGROUND_URL,document.baseURI).href}")`);
+  const personalBackground=systemDefault?'':layer4BackgroundUrl(layer4BackgroundData());
+  const globalBackground=layer4BackgroundUrl(loginBgValue());
+  const src=personalBackground||globalBackground||new URL(DEFAULT_BACKGROUND_URL,document.baseURI).href;
+  appRoot.style.setProperty('--layer4-bg-image',`url("${src}")`);
 }

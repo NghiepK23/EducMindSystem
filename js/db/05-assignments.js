@@ -414,17 +414,21 @@ function dbAssignmentTeacherList(d) {
       ${blocksNextLesson && waiting ? `<div class="notice db-assignment-ungraded-notice">${ic('info', 16)}<div><b>${waiting} bài nộp đang chờ chấm.</b> Bài học tiếp theo chưa mở cho học sinh cho đến khi các bài tập trước được chấm và đạt ngưỡng.</div></div>` : ''}
     </article>`;
   });
-  return `<section class="panel" aria-labelledby="db-h-asg">
-    <div class="db-info-top-right">${dbInfo('Mở từng thẻ bài tập để quản lý câu hỏi, bài nộp và kết quả đúng/sai.', 'Cách quản lý bài tập')}</div>
-    <div class="row between"><div><h2 id="db-h-asg">Bài tập của lớp</h2><p class="lead">${d.assignments.length} bài tập</p></div>${dbBtn(ic('plus', 16) + 'Tạo bài tập', 'go', { page: 'assignments', edit: 'new' })}</div>
-    ${cards.length ? `<div class="db-filter-bar db-assignment-filters" role="search" aria-label="Tìm và lọc bài tập">
+  const filters = cards.length ? `<div class="db-filter-bar db-assignment-filters" role="search" aria-label="Tìm và lọc bài tập">
       <label class="sr" for="db-asg-search">Tìm bài tập</label><input id="db-asg-search" type="search" data-input="filterTeacherAssignments" placeholder="Tìm theo tên bài tập">
       ${dbAssignmentFilterMenu(d)}
       <select id="db-asg-status" data-change="filterTeacherAssignments" hidden><option value="">Mọi trạng thái</option><option value="PUBLISHED">Đã xuất bản</option><option value="DRAFT">Bản nháp</option></select>
       <select id="db-asg-lesson" data-change="filterTeacherAssignments" hidden><option value="">Mọi bài học</option><option value="__unlinked__">Chưa gắn bài học</option>${dbAssignmentSortedLessons(d.lessons).map((lesson) => `<option value="${h(lesson.id)}">${h(lesson.title)}</option>`).join('')}</select>
       <select id="db-asg-sort" data-change="filterTeacherAssignments" hidden><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option></select>
     </div>
-    <span class="sr" id="db-asg-filter-count" role="status">Đang hiển thị ${cards.length}/${cards.length} bài tập</span>
+    <span class="sr" id="db-asg-filter-count" role="status">Đang hiển thị ${cards.length}/${cards.length} bài tập</span>` : '';
+  return `<section class="panel" aria-labelledby="db-h-asg">
+    <div class="db-info-top-right">${dbInfo('Mở từng thẻ bài tập để quản lý câu hỏi, bài nộp và kết quả đúng/sai.', 'Cách quản lý bài tập')}</div>
+    <div class="row between db-assignment-heading"><div><h2 id="db-h-asg">Bài tập của lớp</h2><p class="lead">${d.assignments.length} bài tập</p></div>
+      ${filters}
+      ${dbBtn(ic('plus', 16) + 'Tạo bài tập', 'go', { page: 'assignments', edit: 'new' })}
+    </div>
+    ${cards.length ? `
     <div id="db-assignment-cards">${cards.join('')}</div>
     <div id="db-asg-filter-empty" class="db-assignment-filter-empty" hidden>${dbEmpty('Không tìm thấy bài tập phù hợp với tiêu chí tìm kiếm.')}</div>`
       : dbEmpty('Chưa có bài tập nào.')}
@@ -1540,9 +1544,13 @@ function dbAssignmentStudentList(d) {
     </div>
     <span class="sr" id="db-student-assignment-filter-count" role="status">Đang hiển thị ${liveAssignments.length}/${liveAssignments.length} bài tập</span>` : '';
   return `<section class="panel" aria-labelledby="db-h-sa">
-    <h2 id="db-h-sa">Bài tập được giao</h2>
-    <p class="lead">${liveAssignments.length} bài tập · ${todo.length} bài có thể nộp</p>
-    ${liveAssignments.length ? `${search}<div id="db-student-assignment-cards" data-status-filter="all" data-window-filter="all" data-sort="original">${liveAssignments.map(card).join('')}</div>
+    <div class="db-student-assignment-heading">
+      <div><h2 id="db-h-sa">Bài tập được giao</h2>
+        <p class="lead">${liveAssignments.length} bài tập · ${todo.length} bài có thể nộp</p>
+      </div>
+      ${search}
+    </div>
+    ${liveAssignments.length ? `<div id="db-student-assignment-cards" data-status-filter="all" data-window-filter="all" data-sort="original">${liveAssignments.map(card).join('')}</div>
       <div id="db-student-assignment-filter-empty" class="db-assignment-filter-empty" hidden>${dbEmpty('Không tìm thấy bài tập phù hợp.')}</div>` : dbEmpty(emptyMessage)}
   </section>`;
 }

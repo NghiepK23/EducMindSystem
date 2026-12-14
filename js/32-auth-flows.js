@@ -24,6 +24,20 @@ function doLogin() {
   backendLogin();
 }
 
+async function getAccountAuthStatus(email) {
+  if (!supabaseClient) return null;
+  const { data, error } = await supabaseClient.rpc('account_auth_status', {
+    p_email: email,
+  });
+  if (error) return null;
+  return data && typeof data === 'object' ? data : null;
+}
+
+async function accountExistsForPasswordRecovery(email) {
+  const status = await getAccountAuthStatus(email);
+  return status?.exists === true ? true : status?.exists === false ? false : null;
+}
+
 async function doForgot() {
   const email = (document.getElementById('em')?.value || '').trim().toLowerCase();
   authEmail = email;
@@ -37,6 +51,19 @@ async function doForgot() {
   backendBusy = true;
   render();
   try {
+    const status = await getAccountAuthStatus(email);
+    if (status?.exists === false) {
+      backendBusy = false;
+      authErr = 'Email này chưa có tài khoản. Hãy tạo tài khoản trước.';
+      render();
+      return;
+    }
+    if (status?.locked) {
+      backendBusy = false;
+      authErr = 'Tài khoản với email này đã bị khóa. Không thể đăng nhập hoặc yêu cầu đặt lại mật khẩu.';
+      render();
+      return;
+    }
     const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
       redirectTo: location.href.split('#')[0],
     });
@@ -69,6 +96,23 @@ async function verifyBackendCode(purpose) {
   authMsg = '';
   render();
   try {
+    if (purpose === 'recovery') {
+      const status = await getAccountAuthStatus(email);
+      if (status?.exists === false) {
+        backendBusy = false;
+        authMode = 'forgot';
+        authErr = 'Email này chưa có tài khoản. Hãy tạo tài khoản trước.';
+        render();
+        return;
+      }
+      if (status?.locked) {
+        backendBusy = false;
+        authMode = 'forgot';
+        authErr = 'Tài khoản với email này đã bị khóa. Không thể đăng nhập hoặc yêu cầu đặt lại mật khẩu.';
+        render();
+        return;
+      }
+    }
     const { data, error } = await supabaseClient.auth.verifyOtp({
       email,
       token,
@@ -117,6 +161,23 @@ async function resendBackendCode(purpose) {
   authMsg = '';
   render();
   try {
+    if (purpose === 'recovery') {
+      const status = await getAccountAuthStatus(email);
+      if (status?.exists === false) {
+        backendBusy = false;
+        authMode = 'forgot';
+        authErr = 'Email này chưa có tài khoản. Hãy tạo tài khoản trước.';
+        render();
+        return;
+      }
+      if (status?.locked) {
+        backendBusy = false;
+        authMode = 'forgot';
+        authErr = 'Tài khoản với email này đã bị khóa. Không thể đăng nhập hoặc yêu cầu đặt lại mật khẩu.';
+        render();
+        return;
+      }
+    }
     const result = purpose === 'signup'
       ? await supabaseClient.auth.resend({ type: 'signup', email })
       : await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] });

@@ -176,8 +176,8 @@ DB_ACT.createClass = (form) => dbRun(form, async (v) => {
   const grade = dbResolveClassGrade(c.name, c.grade);
   const made = await dbCall(EducMindDB.createClassWithSubject(c.name, grade, c.year, c.subject));
   const row = Array.isArray(made) ? made[0] : made;
+  await window.EducMindUserPreferences.set({selected_class:row.class_id});
   DB.classId = row.class_id;
-  try { localStorage.setItem('educmind.db.class', DB.classId); } catch (_) {}
   DB.course = null;
   toast('Đã tạo lớp ' + c.name + '. Mã lớp: ' + row.join_code);
 });
@@ -343,7 +343,7 @@ DB_ACT.joinClass = (form) => dbRun(form, async (v) => {
   const code = (v.code || '').trim().toUpperCase();
   if (!code) throw new Error('Nhập mã lớp.');
   const classId = await dbCall(EducMindDB.joinClass(code));
+  await window.EducMindUserPreferences.set({selected_class:classId});
   DB.classId = classId; DB.course = null;
-  try { localStorage.setItem('educmind.db.class', DB.classId); } catch (_) {}
   toast('Đã vào lớp.');
 });

@@ -8,34 +8,22 @@ const dbSchedDay = (t) => { const d = new Date(t); return d.getFullYear() + '-' 
 let DB_SCHED_SEL = '';   // ngày đang chọn trên lịch ('' = mọi ngày)
 let DB_SCHED_MONTH = ''; // tháng đang xem (YYYY-MM; '' = tháng hiện tại)
 let DB_SCHED_TAB = 'calendar'; // tab đang xem: calendar, tasks
-const DB_SCHED_STATE_KEY = 'educmind.schedule.state.v1';
 let DB_SCHED_DONE = new Set();
 let DB_SCHED_DELETED = new Set();
 let DB_SCHED_CURRENT_KEYS = [];
 
 function dbSchedScope() {
-  return `${DB.me?.id || ''}:${DB.classId || ''}`;
+  return DB.classId || '';
 }
 function dbSchedLoadState() {
-  try {
-    const state = JSON.parse(localStorage.getItem(DB_SCHED_STATE_KEY) || '{}');
-    const saved = state[dbSchedScope()] || {};
-    DB_SCHED_DONE = new Set(Array.isArray(saved.done) ? saved.done : []);
-    DB_SCHED_DELETED = new Set(Array.isArray(saved.deleted) ? saved.deleted : []);
-  } catch (error) {
-    console.warn('Không thể đọc trạng thái việc cần làm đã lưu.', error);
-    DB_SCHED_DONE = new Set();
-    DB_SCHED_DELETED = new Set();
-  }
+  const saved = window.EducMindUserPreferences.get('schedule_state', {})[dbSchedScope()] || {};
+  DB_SCHED_DONE = new Set(Array.isArray(saved.done) ? saved.done : []);
+  DB_SCHED_DELETED = new Set(Array.isArray(saved.deleted) ? saved.deleted : []);
 }
-function dbSchedSaveState() {
-  try {
-    const state = JSON.parse(localStorage.getItem(DB_SCHED_STATE_KEY) || '{}');
-    state[dbSchedScope()] = { done: [...DB_SCHED_DONE], deleted: [...DB_SCHED_DELETED] };
-    localStorage.setItem(DB_SCHED_STATE_KEY, JSON.stringify(state));
-  } catch (error) {
-    console.warn('Không thể lưu trạng thái việc cần làm.', error);
-  }
+async function dbSchedSaveState() {
+  const state = {...window.EducMindUserPreferences.get('schedule_state', {})};
+  state[dbSchedScope()] = {done:[...DB_SCHED_DONE],deleted:[...DB_SCHED_DELETED]};
+  await window.EducMindUserPreferences.set({schedule_state:state});
 }
 function dbSchedEmpty(text) {
   return `<div class="db-sched-empty-actions">${dbBtn('Xóa', 'schedDeleteAll', {}, 'light mini danger-soft db-sched-empty-delete')}</div>
@@ -126,26 +114,29 @@ function dbSchedItem(x, done) {
     ${dbBtn(x.label, 'schedOpen', { page: x.page, 'sched-key': x.key, ...x.arg }, 'light mini')}
     ${dbBtn('Xóa', 'schedDelete', { 'sched-key': x.key }, 'light mini danger-soft db-sched-delete')}</div>`;
 }
-DB_ACT.schedOpen = (el) => {
+DB_ACT.schedOpen = async (el) => {
   const key = el.dataset.schedKey;
   if (key && !DB_SCHED_DONE.has(key)) {
     DB_SCHED_DONE.add(key);
-    dbSchedSaveState();
+    try { await dbSchedSaveState(); }
+    catch (error) { dbSchedLoadState(); throw error; }
   }
   const { act, schedKey, page, ...arg } = el.dataset;
   return dbGo(page, arg);
 };
-DB_ACT.schedDelete = (el) => {
+DB_ACT.schedDelete = async (el) => {
   const key = el.dataset.schedKey;
   if (key) {
     DB_SCHED_DELETED.add(key);
-    dbSchedSaveState();
+    try { await dbSchedSaveState(); }
+    catch (error) { dbSchedLoadState(); throw error; }
   }
   render();
 };
-DB_ACT.schedDeleteAll = () => {
+DB_ACT.schedDeleteAll = async () => {
   DB_SCHED_CURRENT_KEYS.forEach((key) => DB_SCHED_DELETED.add(key));
-  dbSchedSaveState();
+  try { await dbSchedSaveState(); }
+  catch (error) { dbSchedLoadState(); throw error; }
   render();
 };
 /* Lịch tháng: ô ngày có mốc sự kiện thì tô màu; bấm ngày để lọc danh sách việc. */
