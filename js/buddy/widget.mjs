@@ -1,9 +1,10 @@
 import {layout} from './layout.mjs?v=buddy-resource-gemini-1';
-import {localReply, normalize, validAction} from './common.mjs?v=admin-guide-action-1';
+import {localReply, normalize, only, uuid, validAction} from './common.mjs?v=admin-guide-action-1';
 import {filterResourceSuggestions,removeResourceMention,resourceMentionAtCursor} from './resource-picker.mjs?v=buddy-resource-chip-1';
 import {artFor, artURL, createStage, moodFor} from './mood.mjs';
 import {historyContextKey,historyTurn,normalizeHistoryRows,titleFromQuestion} from './history.mjs?v=buddy-resource-1';
-import {actionName, button, el, greetingCopy, icon, messages as errors, nextQuestions, parseResourceAnswer, personalizeTeacherText, prompts, sourceLine, tool, validate} from './view.mjs?v=honorific-greeting-2';
+import {clearBuddySession,readBuddySession,writeBuddySession} from './session-state.mjs?v=buddy-session-state-1';
+import {actionName, button, el, greetingCopy, icon, messages as errors, nextQuestions, parseResourceAnswer, personalizeTeacherText, prompts, sourceLine, tool, validate} from './view.mjs?v=buddy-assisted-resource-1';
 
 // Một widget cho hai adapter. Đồng bộ lịch sử chỉ qua các RPC được bridge cấp.
 export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
@@ -33,6 +34,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   let refs = [], epoch = 0, open = expanded, docked = !expanded;
   let conversation = null, historyItems = [], historyOwner = null, historyOpen = false, historyReadOnly = false, historyStatusText = '';
   let historyWrite = Promise.resolve();
+  let sessionSaveTimer = null, restoredSessionIdentity = null;
   root.style.visibility = 'hidden';
   css.addEventListener('load',() => {root.style.visibility = ''; if (scope) display();});
   css.addEventListener('error',() => {if (!signal.aborted) hide();});
@@ -41,6 +43,148 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   },true);
   $('#launcher img').src = artURL('welcome');
   const stage = createStage($,signal,installPicker);
+
+  function sessionIdentity(value = scope) {
+    const context = value?.context || {};
+    return JSON.stringify([historyContextKey(value),context.page || '']);
+  }
+  function storedResource(value) {
+    return value && typeof value === 'object' && uuid(value.id)
+      && typeof value.file_name === 'string' && value.file_name.length <= 512
+      ? {id:value.id,file_name:value.file_name} : null;
+  }
+  function validStoredTurn(turn) {
+    return only(turn,['question','answer','advice','explanation','source'])
+      && typeof turn.question === 'string' && typeof turn.answer === 'string'
+      && ['advice','explanation','source'].every(key => turn[key] === null || typeof turn[key] === 'string');
+  }
+  function validStoredConversation(value) {
+    return value === null || (only(value,['id','title','turns','context_key','created_at','updated_at','expires_at'])
+      && uuid(value.id) && typeof value.title === 'string' && value.title.length <= 160
+      && value.context_key === historyContextKey(scope) && Array.isArray(value.turns)
+      && value.turns.every(validStoredTurn)
+      && ['created_at','updated_at','expires_at'].every(key =>
+        value[key] === null || (typeof value[key] === 'string' && Number.isFinite(Date.parse(value[key])))));
+  }
+  function saveSessionState() {
+    clearTimeout(sessionSaveTimer);
+    sessionSaveTimer = null;
+    if (!scope) return;
+    const activeResource = selectedResource || pending?.resource;
+    const pendingDraft = !!(pending?.text && !question.value);
+    const questionText = pendingDraft ? pending.text : question.value;
+    const state = {
+      version:1,
+      identity:sessionIdentity(),
+      open,
+      docked,
+      draft:questionText,
+      selectionStart:pendingDraft ? questionText.length : question.selectionStart ?? questionText.length,
+      selectionEnd:pendingDraft ? questionText.length : question.selectionEnd ?? questionText.length,
+      questionFocused:shadow.activeElement === question && !pending,
+      logScrollTop:log.scrollTop,
+      panelWidth:panel.style.width,
+      panelHeight:panel.style.height,
+      unread:launcher.classList.contains('unread'),
+      historyOpen,
+      selectedResource:storedResource(activeResource),
+      aiFallbackEnabled:!!(activeResource && aiFallbackEnabled),
+      conversation:conversation ? {
+        id:conversation.id,title:conversation.title,turns:conversation.turns.map(turn => ({...turn})),
+        context_key:conversation.context_key,
+        created_at:conversation.created_at,updated_at:conversation.updated_at,expires_at:conversation.expires_at,
+      } : null,
+      lastResourceQuestion:lastResourceQuestion ? {
+        text:lastResourceQuestion.text,
+        resource:storedResource(lastResourceQuestion.resource),
+        aiFallback:!!lastResourceQuestion.aiFallback,
+      } : null,
+      followups:[...follow.children].filter(item => !item.classList.contains('retry'))
+        .map(item => item.textContent).filter(Boolean).slice(0,4),
+      retryAvailable:!!follow.querySelector('.retry'),
+    };
+    writeBuddySession(state);
+  }
+  function scheduleSessionSave() {
+    clearTimeout(sessionSaveTimer);
+    sessionSaveTimer = setTimeout(saveSessionState,120);
+  }
+  function restoreSessionState() {
+    const identity = sessionIdentity();
+    if (restoredSessionIdentity === identity) return false;
+    restoredSessionIdentity = identity;
+    const state = readBuddySession(identity);
+    if (!state) return false;
+    const valid = state.version === 1 && typeof state.open === 'boolean' && typeof state.docked === 'boolean'
+      && typeof state.draft === 'string' && [...state.draft].length <= 1500
+      && Number.isInteger(state.selectionStart) && Number.isInteger(state.selectionEnd)
+      && state.selectionStart >= 0 && state.selectionEnd >= state.selectionStart
+      && state.selectionEnd <= state.draft.length && Number.isFinite(state.logScrollTop) && state.logScrollTop >= 0
+      && typeof state.panelWidth === 'string' && /^(?:|\d+(?:\.\d+)?px)$/.test(state.panelWidth)
+      && typeof state.panelHeight === 'string' && /^(?:|\d+(?:\.\d+)?px)$/.test(state.panelHeight)
+      && typeof state.questionFocused === 'boolean' && typeof state.unread === 'boolean'
+      && typeof state.historyOpen === 'boolean'
+      && typeof state.aiFallbackEnabled === 'boolean' && Array.isArray(state.followups)
+      && state.followups.length <= 4 && state.followups.every(text =>
+        typeof text === 'string' && [...text].length <= 160)
+      && typeof state.retryAvailable === 'boolean' && validStoredConversation(state.conversation)
+      && (state.lastResourceQuestion === null || (state.lastResourceQuestion
+        && typeof state.lastResourceQuestion.text === 'string'
+        && [...state.lastResourceQuestion.text].length <= 1500
+        && storedResource(state.lastResourceQuestion.resource)
+        && typeof state.lastResourceQuestion.aiFallback === 'boolean'));
+    if (!valid) {
+      clearBuddySession();
+      return false;
+    }
+    open = state.open && !scope.blocked;
+    docked = state.docked;
+    question.value = state.draft;
+    selectedResource = storedResource(state.selectedResource);
+    aiFallbackEnabled = !!(selectedResource && state.aiFallbackEnabled);
+    lastResourceQuestion = state.lastResourceQuestion ? {
+      ...state.lastResourceQuestion,resource:storedResource(state.lastResourceQuestion.resource),
+    } : null;
+    conversation = state.conversation ? {
+      ...state.conversation,turns:state.conversation.turns.map(turn => ({...turn})),
+      synced:false,pendingSaves:0,
+    } : null;
+    historyReadOnly = false;
+    panel.style.width = state.panelWidth;
+    panel.style.height = state.panelHeight;
+    unread(state.unread);
+    if (conversation?.turns.length) {
+      renderConversationTurns(conversation.turns);
+      log.hidden = false;
+      $('#welcome').hidden = true;
+    }
+    for (const text of state.followups) {
+      follow.append(button(text,'',() => submit(text,null,false,
+        lastResourceQuestion?.resource,!!(lastResourceQuestion?.resource && lastResourceQuestion.aiFallback),
+        lastResourceQuestion?.text || null)));
+    }
+    if (state.retryAvailable && lastResourceQuestion?.resource) {
+      follow.append(button('Thử lại','retry',() => submit(lastResourceQuestion.text,null,true,
+        lastResourceQuestion.resource,true)));
+    }
+    follow.hidden = !follow.childElementCount;
+    if (state.historyOpen) setHistoryOpen(true);
+    controls();
+    requestAnimationFrame(() => {
+      if (!scope || sessionIdentity() !== identity) return;
+      log.scrollTop = Math.min(state.logScrollTop,Math.max(0,log.scrollHeight-log.clientHeight));
+      question.setSelectionRange(state.selectionStart,state.selectionEnd);
+      controls();
+      if (state.questionFocused && open) question.focus({preventScroll:true});
+    });
+    return true;
+  }
+  function clearSessionState() {
+    clearTimeout(sessionSaveTimer);
+    sessionSaveTimer = null;
+    restoredSessionIdentity = null;
+    clearBuddySession();
+  }
 
   resizeHandle.addEventListener('pointerdown',event => {
     if (event.button !== 0) return;
@@ -70,6 +214,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       window.removeEventListener('pointermove',move);
       window.removeEventListener('pointerup',end);
       window.removeEventListener('pointercancel',end);
+      scheduleSessionSave();
     };
     window.addEventListener('pointermove',move,{passive:false});
     window.addEventListener('pointerup',end);
@@ -277,6 +422,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       else panel.removeAttribute('aria-modal');
     }
     bridge.onView?.(mode);
+    scheduleSessionSave();
   }
   function minimize(focus = true) {
     open = false;
@@ -329,6 +475,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     $('#history-toggle').setAttribute('aria-expanded',String(historyOpen));
     $('#history-toggle').setAttribute('aria-pressed',String(historyOpen));
     if (historyOpen) void loadHistory();
+    scheduleSessionSave();
   }
   async function deleteHistory(item) {
     if (!canInteract()) return;
@@ -418,18 +565,9 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       }
     }
   }
-  function openHistory(item) {
-    if (!canInteract()) return;
-    reset();
-    conversation = item;
-    if (!Object.hasOwn(item,'synced')) item.synced = true;
-    if (!Object.hasOwn(item,'pendingSaves')) item.pendingSaves = 0;
-    historyReadOnly = item.context_key !== historyContextKey(scope);
-    question.placeholder = historyReadOnly ? 'Mở đúng lớp và môn để tiếp tục hội thoại này…' : 'Nhắn tin cho Buddy…';
-    $('#welcome').hidden = true;
-    log.hidden = false;
-    follow.hidden = true;
-    for (const turn of item.turns) {
+  function renderConversationTurns(turns) {
+    log.replaceChildren();
+    for (const turn of turns) {
       log.append(el('div','message user-message',turn.question));
       const line = row('welcome',turn.answer), body = line.querySelector('.answer');
       const resource = presentAnswer(body,turn.answer);
@@ -448,11 +586,25 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       }
       log.append(line);
     }
+  }
+  function openHistory(item) {
+    if (!canInteract()) return;
+    reset();
+    conversation = item;
+    if (!Object.hasOwn(item,'synced')) item.synced = true;
+    if (!Object.hasOwn(item,'pendingSaves')) item.pendingSaves = 0;
+    historyReadOnly = item.context_key !== historyContextKey(scope);
+    question.placeholder = historyReadOnly ? 'Mở đúng lớp và môn để tiếp tục hội thoại này…' : 'Nhắn tin cho Buddy…';
+    $('#welcome').hidden = true;
+    log.hidden = false;
+    follow.hidden = true;
+    renderConversationTurns(item.turns);
     if (historyReadOnly) notice('Hội thoại này thuộc lớp hoặc môn khác. Hãy mở đúng lớp và môn để tiếp tục.');
     $('#question').value = '';
     setHistoryOpen(false);
     controls();
     log.scrollTop = log.scrollHeight;
+    scheduleSessionSave();
   }
   function saveTurn(turn) {
     if (!conversation || historyReadOnly) return;
@@ -529,7 +681,8 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (historyOpen) renderHistoryList();
     if (restore && open) question.focus({preventScroll:true});
   }
-  function reset() {
+  function reset(preserveSession = false) {
+    if (!preserveSession) clearSessionState();
     epoch++;
     cancel();
     clearTimeout(retryTimer);
@@ -550,11 +703,13 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     stage.set(navigator.onLine ? 'welcome' : 'offline');
     controls();
   }
-  function hide() {
-    reset();
+  function hide(preserveSession = false) {
+    if (preserveSession) saveSessionState();
+    reset(preserveSession);
     host.hidden = true;
     bridge.onView?.('hidden');
     owner = screen = scope = null;
+    if (preserveSession) restoredSessionIdentity = null;
     open = false;
     docked = true;
     panel.hidden = true;
@@ -570,9 +725,11 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     const context = next.context;
     const who = JSON.stringify([next.user,next.teacher,context?.classId,context?.courseId,context?.studentId,next.session]);
     const where = JSON.stringify([context,next.locked,next.revision]);
+    let restoreSavedState = false;
     if (!scope || who !== owner) {
       if (scope && next.user !== scope.user) { celebrated.clear(); blockedUntil = 0; }
-      reset();
+      restoreSavedState = !owner;
+      reset(restoreSavedState);
     } else if (screen !== where) {
       epoch++;
       cancel(); notice();
@@ -585,7 +742,11 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     scope = next; owner = who; screen = where;
     root.dataset.theme = scope.dark ? 'dark' : 'light';
     host.hidden = false;
-    if (update) { welcome(); display(); }
+    if (update) {
+      welcome();
+      if (restoreSavedState) restoreSessionState();
+      display();
+    }
     return true;
   }
   function canInteract() {
@@ -641,7 +802,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     const personalize = text => personalizeTeacherText(text,scope.honorific);
     if (reply.ref) refs = [...refs,reply.ref].slice(-4);
     if (job.resource) lastResourceQuestion = {
-      text:job.text,choice:job.choice,resource:{...job.resource},
+      text:job.text,choice:job.choice,resource:{...job.resource},aiFallback:job.aiFallback,
     };
     if (job.aiFallback) aiFallbackEnabled = false;
     const state = moodFor(reply,scope,celebrated);
@@ -705,9 +866,14 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     }
     log.append(line);
     follow.replaceChildren();
-    if (reply.retryable) follow.append(button('Thử lại','retry',() => submit(job.text,job.choice,true,job.resource)));
+    if (reply.retryable) follow.append(button('Thử lại','retry',() =>
+      submit(job.text,job.choice,true,job.resource,job.aiFallback,job.previous?.question,job.previous?.answer)));
     else if (scope.context && !reply.failure) {
-      for (const text of nextQuestions(reply,scope.teacher,scope.admin)) follow.append(button(personalize(text),'',() => submit(text)));
+      for (const text of nextQuestions(reply,scope.teacher,scope.admin)) {
+        follow.append(button(personalize(text),'',() =>
+          submit(text,null,false,job.resource,!!(job.resource && job.aiFallback),
+            job.resource ? job.text : null,job.resource ? reply.answer : null)));
+      }
     }
     follow.hidden = !follow.childElementCount;
     if (job.text) void saveTurn(historyTurn({
@@ -716,6 +882,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     }));
     if (!open) unread(true);
     controls(); scrollToReply(line);
+    scheduleSessionSave();
   }
   function busy(job,state) {
     if (!valid(job)) return;
@@ -746,15 +913,16 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (!job.text) { notice(answer); stage.set(offline ? 'offline' : 'apologizing'); controls(); return; }
     finish({answer,status:offline ? 'offline' : 'error',failure:true,retryable:offline || error.retryable !== false},job);
   }
-  function start(job) {
+  function start(job,timeout = 14000) {
     notice();
     job.epoch = epoch;
     job.controller = new AbortController();
-    job.deadline = setTimeout(() => failure(job,{code:'TIMEOUT'}),14000);
+    job.deadline = setTimeout(() => failure(job,{code:'TIMEOUT'}),timeout);
     pending = job;
     follow.hidden = true;
     controls();
     stage.set('listening',true);
+    scheduleSessionSave();
   }
   async function go(target,b) {
     if (pending || !canInteract() || b.disabled || !b.isConnected || !validAction(target,{teacher:scope.teacher,admin:scope.admin})) return;
@@ -776,14 +944,15 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       bridge.go(target.page,{...target.arg});
     } catch (e) { failure(job,e); }
   }
-  async function submit(raw,choice = null,retry = false,resource = null,forceAI = false) {
+  async function submit(raw,choice = null,retry = false,resource = null,forceAI = false,priorQuestion = null,priorAnswer = null) {
     const text = raw.normalize('NFC').trim();
     if (pending || !open || historyReadOnly || !text || [...text].length > 1500 || !canInteract()) return;
     if (choice && (!scope.context || !log.isConnected)) return;
     const targetResource = resource || selectedResource;
     const useAI = !!(targetResource && (aiFallbackEnabled || forceAI));
-    const requestText = text;
-    if (targetResource && !requestText) return;
+    const previous = targetResource && priorQuestion && priorAnswer
+      ? {question:[...priorQuestion].slice(0,1500).join(''),answer:[...priorAnswer].slice(0,1600).join('')}
+      : null;
     let local = targetResource ? null : localReply(text,scope.teacher,scope.admin);
     if (!scope.context && (!local || local.actions?.some(a => !['classes','userGuide'].includes(a.page)))) {
       local = {intent:'guide',answer:'Hãy chọn lớp và hoàn tất thiết lập môn trước khi hỏi về kết quả.',actions:[{page:'classes',arg:{}}]};
@@ -803,11 +972,12 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       text,choice,resource:targetResource ? {...targetResource} : null,
       aiFallback:useAI,
       forceAI:!!(targetResource && forceAI),
+      ...(previous ? {previous} : {}),
       user:el('div','message user-message',
         `${targetResource ? `@${targetResource.file_name} ` : ''}${choice ? `${text}\n${choice.label}` : text}`),
     };
     lastResourceQuestion = targetResource ? {
-      text,choice,resource:{...targetResource},
+      text,choice,resource:{...targetResource},aiFallback:useAI,
     } : null;
     $('#welcome').hidden = true;
     log.hidden = false;
@@ -816,7 +986,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     closeResourcePicker();
     renderResourceSelection();
     log.append(job.user);
-    start(job);
+    start(job,23000);
     log.scrollTop = log.scrollHeight;
     if (local) {
       takePending();
@@ -836,9 +1006,10 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     try {
       const requestId = crypto.randomUUID();
       const result = await bridge.call('chat',{
-        version:1,requestId,message:requestText,context,refs,
+        version:1,requestId,message:text,context,refs,
         ...(job.resource ? {resourceId:job.resource.id} : {}),
         ...(job.aiFallback ? {aiFallback:true,...(job.forceAI ? {forceAI:true} : {})} : {}),
+        ...(job.previous ? {previous:job.previous} : {}),
       },job.controller.signal);
       if (!valid(job)) return;
       const reply = validate(result,requestId,{teacher:scope.teacher,admin:scope.admin});
@@ -849,11 +1020,19 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   question.addEventListener('input',() => {
     resourcePickerIndex = -1;
     controls();
+    scheduleSessionSave();
   });
-  question.addEventListener('click',controls);
+  question.addEventListener('click',() => {controls();scheduleSessionSave();});
+  question.addEventListener('select',scheduleSessionSave);
+  question.addEventListener('focus',scheduleSessionSave);
+  question.addEventListener('blur',scheduleSessionSave);
   question.addEventListener('keyup',event => {
-    if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) controls();
+    if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) {
+      controls();
+      scheduleSessionSave();
+    }
   });
+  log.addEventListener('scroll',scheduleSessionSave,{passive:true});
   question.addEventListener('keydown',event => {
     if (!resourcePicker.hidden && ['ArrowDown','ArrowUp'].includes(event.key)) {
       event.preventDefault();
@@ -892,6 +1071,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     updateAiFallbackToggle();
     if (aiFallbackEnabled && retry)
       void submit(retry.text,retry.choice,true,retry.resource,true);
+    scheduleSessionSave();
   });
   resourcePicker.addEventListener('pointerdown',event => {
     if (event.target.closest('[role="option"]')) event.preventDefault();
@@ -934,8 +1114,12 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (stage.current === 'offline') stage.set('welcome');
     controls();
   },{signal});
-  window.addEventListener('pagehide',hide,{signal});
+  window.addEventListener('pagehide',() => hide(true),{signal});
   window.addEventListener('pageshow',event => { if (event.persisted) sync(); },{signal});
   sync();
-  return {sync,hide,resume,reset,destroy() {hide(); lifetime.abort(); shadow.replaceChildren();}};
+  return {sync,hide,resume,reset,destroy(preserveSession = false) {
+    hide(preserveSession);
+    lifetime.abort();
+    shadow.replaceChildren();
+  }};
 }

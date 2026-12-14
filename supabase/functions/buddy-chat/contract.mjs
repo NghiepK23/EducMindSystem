@@ -19,7 +19,7 @@ export function parseInput(input, role, verify = false) {
   const resources = verify === 'resources';
   const verifying = verify === true || verify === 'verify';
   check(only(input, ['version','requestId','context',
-    ...(resources ? [] : verifying ? ['target'] : ['message','refs','resourceId','aiFallback','forceAI'])]));
+    ...(resources ? [] : verifying ? ['target'] : ['message','refs','resourceId','aiFallback','forceAI','previous'])]));
   const {version, requestId, context, refs = []} = input;
   check(version === 1 && uuid(requestId));
   check(only(context, ['classId','courseId','timeZone','page', ...objectFields]));
@@ -49,6 +49,12 @@ export function parseInput(input, role, verify = false) {
   if ('aiFallback' in input) check(typeof input.aiFallback === 'boolean');
   if ('forceAI' in input) check(typeof input.forceAI === 'boolean' && input.forceAI === true && input.aiFallback === true);
   requireAccess(!(input.aiFallback || input.forceAI) || !!input.resourceId);
+  if ('previous' in input) {
+    check(only(input.previous,['question','answer'])
+      && typeof input.previous.question === 'string' && [...input.previous.question].length <= 1500
+      && typeof input.previous.answer === 'string' && [...input.previous.answer].length <= 1600);
+    requireAccess(!!input.resourceId);
+  }
   check(Array.isArray(refs) && refs.length <= 4);
   requireAccess(!admin || refs.length === 0);
   for (const r of refs) {
@@ -59,7 +65,8 @@ export function parseInput(input, role, verify = false) {
   return {version, requestId, message, context, refs,
     ...(input.resourceId ? {resourceId:input.resourceId} : {}),
     ...(input.aiFallback ? {aiFallback:true} : {}),
-    ...(input.forceAI ? {forceAI:true} : {})};
+    ...(input.forceAI ? {forceAI:true} : {}),
+    ...(input.previous ? {previous:{...input.previous}} : {})};
 }
 
 // Cửa sổ trượt trong một tiến trình. Khi chạy nhiều máy, cần bộ đếm dùng chung.

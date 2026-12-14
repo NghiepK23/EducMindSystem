@@ -10,6 +10,7 @@ import {approvedConcept, approvedSubject, explain, readableResourceText, retriev
 import {acceptClassification, acceptExplanation, acceptResourceAnswer, askModel, classification, explanation, isQueryLike} from './ai.mjs';
 import {query} from './query.mjs';
 import {createReadToolRegistry,resolveReadTool} from './tools.mjs';
+import {classifyResourceQuestion,explicitResourceGrade,requestedResourceLocator,selectResourceRows} from './resource-question.mjs';
 
 function navigate(d,p) {
   if (/bai tap|nop|han/.test(p.q) || named(p.q,d.assignments).length || (d.context.assignmentId && !p.lesson && !/bai hoc/.test(p.q))) {
@@ -74,10 +75,17 @@ function resourceSections(rows,maxSections = 6,maxLength = 700) {
   });
 }
 
-function resourceOverview(rows) {
-  const selected = resourceSections(rows);
+function resourceQuote(rows) {
+  const selected = [];
+  for (const row of rows.filter(row => readableResourceText(row.content))) {
+    const locator = row.source_locator || `Phần ${row.chunk_index + 1}`;
+    const previous = selected.at(-1);
+    if (previous?.locator === locator) previous.content += `\n${row.content}`;
+    else selected.push({locator,content:row.content});
+  }
+  selected.splice(6);
   if (!selected.length) return {
-    answer:'Phần văn bản trích xuất từ tài liệu chưa đủ rõ để Buddy tóm tắt đáng tin cậy. Hãy thử hỏi về một slide cụ thể hoặc kiểm tra lại nội dung đã lập chỉ mục.',
+    answer:'Không có đoạn văn bản đọc được để trích nguyên văn từ tài liệu đã chọn.',
     sources:['resources'],
   };
   const excerpt = selected.map(section => {
@@ -86,7 +94,7 @@ function resourceOverview(rows) {
   }).join('\n\n');
   const first = rows[0];
   return {
-    answer:`Một số nội dung đầu tiên trong tài liệu đã lập chỉ mục:\n${excerpt}\nNguồn: ${first.topic_title} · ${first.lesson_title} · ${first.file_name} · ${selected.map(section => section.locator).join(', ')}`,
+    answer:`Trích đoạn từ tài liệu đã chọn:\n${excerpt}\nNguồn: ${first.topic_title} · ${first.lesson_title} · ${first.file_name} · ${selected.map(section => section.locator).join(', ')}`,
     ref:{lessonId:first.lesson_id},sources:['resources'],
   };
 }
@@ -99,11 +107,37 @@ function resourceAnswer(answer,rows,citation = null,selected = resourceSections(
   };
 }
 
-function resourceMetadataQuestion(message) {
-  const query = normalize(message);
+function resourceFallback(classification,rows,aiRequested,locator) {
+  const first = rows[0];
+  if (classification.intent === 'quote' && rows.length) return resourceQuote(rows);
+  if (classification.intent === 'identify' && first) {
+    const details = [];
+    if (classification.wantsLesson) details.push(`bài “${first.lesson_title}” trong chủ đề “${first.topic_title}”`);
+    if (classification.wantsGrade) {
+      const grade = explicitResourceGrade(rows);
+      details.push(grade ? `lớp ${grade}` : 'khối lớp chưa xác định được từ nội dung file');
+    }
+    const locators = [...new Set(rows.map(row => row.source_locator).filter(Boolean))];
+    return resourceAnswer(
+      `Tài liệu “${first.file_name}” ${details.length ? `được gắn với ${details.join(' và ')}` : 'đã được tìm thấy'}.${aiRequested ? ' Gemini chưa tổng hợp thêm được câu trả lời lần này.' : ''}`,
+      rows,
+      `${first.topic_title} · ${first.lesson_title} · ${first.file_name}${locators.length ? ` · ${locators.join(', ')}` : ''}`,
+    );
+  }
+  if (!rows.length) return {
+    answer:locator
+      ? `Mình chưa tìm thấy nội dung đọc được ở Slide/Trang ${locator} trong tài liệu đã chọn.`
+      : 'Mình chưa tìm thấy nội dung đọc được phù hợp trong tài liệu đã chọn.',
+    sources:['resources'],
+  };
+  const locators = [...new Set(rows.map(row => row.source_locator).filter(Boolean))].slice(0,4);
+  const where = locators.length ? ` tại ${locators.join(', ')}` : '';
+  const citation = `${first.topic_title} · ${first.lesson_title} · ${first.file_name}${locators.length ? ` · ${locators.join(', ')}` : ''}`;
   return {
-    lesson:/\b(bai nao|bai hoc nao|thuoc bai nao|thuoc bai hoc nao)\b/.test(query),
-    grade:/\b(lop may|khoi may)\b/.test(query),
+    answer:`Mình tìm thấy phần liên quan${where}, nhưng ${aiRequested
+      ? 'Gemini chưa tổng hợp được câu trả lời lần này.'
+      : 'chưa thể tổng hợp câu trả lời nếu chưa bật Hỗ trợ AI.'} Bạn có thể hỏi về một slide cụ thể hoặc yêu cầu trích nguyên văn.\nNguồn: ${citation}`,
+    ref:{lessonId:first.lesson_id},sources:['resources'],
   };
 }
 
@@ -111,46 +145,22 @@ async function processChat(db,input,actor,options,signal,guard) {
   const {teacher,admin} = actor;
   const model = payload => askModel(options,payload,signal,() => options.consume(`ai:${db.userId}`,5),{requestId:input.requestId});
   if (input.resourceId) {
-    const terms = resourceTerms(input.message);
-    const metadataQuestion = resourceMetadataQuestion(input.message);
-    const overview = !terms.length || metadataQuestion.lesson || metadataQuestion.grade;
+    const resourceQuestion = classifyResourceQuestion(input.message);
+    const terms = resourceTerms(`${input.message} ${input.previous?.question || ''}`);
+    const locator = requestedResourceLocator(input.message,input.previous?.question);
+    const overview = !terms.length || resourceQuestion.intent === 'identify' || resourceQuestion.intent === 'summary';
     const indexedRows = (overview
-      ? await db.resourceFileOverview(actor.course.id,input.resourceId,12)
+      ? await db.resourceFileOverview(actor.course.id,input.resourceId,20)
       : await db.searchResourceFileChunks(actor.course.id,input.resourceId,terms,8));
-    let rows = indexedRows.filter(row => readableResourceText(row.content));
-    const topics = [...new Map(rows.map(row => [row.topic_id,{
-      id:row.topic_id,title:row.topic_title,status:'PUBLISHED',
-    }])).values()];
-    const lessons = [...new Map(rows.map(row => [row.lesson_id,{
-      id:row.lesson_id,topic_id:row.topic_id,title:row.lesson_title,status:'PUBLISHED',open:true,
-    }])).values()];
-    const evidence = overview ? null : retrieveResourceEvidence({topics,lessons,resourceChunks:rows},input.message);
+    let rows = selectResourceRows(indexedRows.filter(row => readableResourceText(row.content)),resourceQuestion,locator);
     let source = 'rules';
-    let out = overview && rows.length
-      ? resourceOverview(rows)
-      : evidence
-      ? resourceAnswer(evidence.excerpt,rows,evidence.citation)
-      : {
-        answer:'Mình chưa tìm thấy thông tin phù hợp trong tài liệu đã chọn. Hãy thử hỏi bằng từ khóa khác hoặc bỏ chọn tài liệu để Buddy tìm trong bài học.',
-        sources:['resources'],
-      };
-    const metadata = metadataQuestion.lesson || metadataQuestion.grade;
-    if (metadata && indexedRows.length) {
-      const first = indexedRows[0];
-      const details = [];
-      if (metadataQuestion.lesson) details.push(`bài “${first.lesson_title}” trong chủ đề “${first.topic_title}”`);
-      if (metadataQuestion.grade) details.push(`lớp ${actor.classroom.grade}`);
-      out = resourceAnswer(
-        `Tài liệu “${first.file_name}” được gắn với ${details.join(' và ')}.`,
-        indexedRows,
-        `${first.topic_title} · ${first.lesson_title} · ${first.file_name}`,
-      );
-    }
-    const needsAI = !metadata && input.aiFallback;
+    let out = resourceFallback(resourceQuestion,rows,!!input.aiFallback,locator);
+    const needsAI = !!input.aiFallback && resourceQuestion.intent !== 'quote';
     if (needsAI) {
-      if (!rows.length) rows = (await db.resourceFileOverview(actor.course.id,input.resourceId,12))
+      if (!rows.length && locator === null) rows = (await db.resourceFileOverview(actor.course.id,input.resourceId,20))
         .filter(row => readableResourceText(row.content));
-      const aiEvidence = resourceSections(rows,4,500);
+      rows = selectResourceRows(rows,resourceQuestion,locator);
+      const aiEvidence = resourceSections(rows,resourceQuestion.intent === 'summary' ? 8 : 5,500);
       let generated = false;
       if (aiEvidence.length && options.explainAI && options.model) {
         const first = rows[0];
@@ -158,12 +168,16 @@ async function processChat(db,input,actor,options,signal,guard) {
         const suggestion = await model({
           task:'resource_answer',
           language:'vi',
+          resourceIntent:resourceQuestion.intent,
           question:input.message,
+          ...(input.previous ? {previous:{
+            question:input.previous.question,
+            answer:input.previous.answer,
+          }} : {}),
           source:{
             fileName:first.file_name,
             topicTitle:first.topic_title,
             lessonTitle:first.lesson_title,
-            grade:actor.classroom.grade,
           },
           evidence:aiEvidence,
         });
@@ -175,15 +189,7 @@ async function processChat(db,input,actor,options,signal,guard) {
           source = 'assisted';
         }
       }
-      if (!generated) {
-        if (!evidence) out = resourceOverview(rows);
-        if (rows.length) {
-          const notice = options.explainAI && options.model
-            ? 'Gemini hiện chưa phản hồi được; bên dưới là các trích đoạn đọc được trong tài liệu.'
-            : 'Gemini chưa được bật cho Buddy ở môi trường này; bên dưới là các trích đoạn đọc được trong tài liệu.';
-          out = {...out,answer:`${out.answer}\n\n${notice}`};
-        }
-      }
+      if (!generated) out = resourceFallback(resourceQuestion,rows,true,locator);
     }
     await guard();
     return response(input,db.now(),'explain',source,out,actor);

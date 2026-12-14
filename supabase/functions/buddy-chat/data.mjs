@@ -29,7 +29,7 @@ const byOrder = (a,b) => a.display_order - b.display_order || Date.parse(a.creat
 const submissionIntents = ['work','result','trend','practice','unlock','study_plan','overview','support','learner','waiting','submission_rate'];
 const resourceStopWords = new Set('la gi la cua va voi trong tren duoi ve vi sao cho em minh thay co giai thich noi dung bai hoc slide slides nay file tep tai lieu trang nhung nao trinh bay'.split(' '));
 export const resourceTerms = message => [...new Set(normalize(message).split(' ')
-  .filter(term => term.length > 1 && !resourceStopWords.has(term)))].slice(0,10);
+  .filter(term => (term.length > 1 || /^\d{1,3}$/.test(term)) && !resourceStopWords.has(term)))].slice(0,10);
 
 // Tách tên bài để phân giải “Bài 2” khỏi nội dung. Chỉ đọc mô tả sau khi xác nhận được mở.
 async function readLessons(db, actor, intent, queryPlan, input) {
