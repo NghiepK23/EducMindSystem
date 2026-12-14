@@ -252,7 +252,7 @@ h1,h2,p { margin: 0; }
 .history-new-chat:hover,.history-item:hover { background:#ffffff16; }
 .history-new-chat svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9; }
 #history-status { color:#b9bac1; font-size:13px; }
-#history-list { min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#ffffff30 transparent; }
+#history-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#ffffff30 transparent; }
 .history-entry { position:relative; }
 .history-entry + .history-entry { margin-top:4px; }
 .history-item {
@@ -829,7 +829,13 @@ textarea { font-weight: 500; }
   grid-template-rows:minmax(0,1fr);
 }
 #buddy:has(.scene[data-history-open=true]) > .scene {
-  height:auto;
+  height:100%;
+  max-height:none;
+  min-height:0;
+}
+#buddy:has(.scene[data-history-open=true]) > .scene > .history-panel {
+  height:100%;
+  width:100%;
   min-height:0;
 }
 .answer-header .ai-fallback {

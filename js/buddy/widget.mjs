@@ -11,7 +11,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   const shadow = host.shadowRoot || host.attachShadow({mode:'open'});
   const css = el('link');
   css.rel = 'stylesheet';
-  css.href = new URL('../../css/18-buddy.css?v=buddy-resource-gemini-2',import.meta.url).href;
+  css.href = new URL('../../css/18-buddy.css?v=buddy-history-layout-1',import.meta.url).href;
   shadow.innerHTML = layout; // Chỉ HTML tĩnh cục bộ.
   shadow.prepend(css);
   const $ = selector => shadow.querySelector(selector);
