@@ -72,10 +72,14 @@ function applyFirstLoginAppearance(){
   const screen=document.querySelector('.first-setup-screen');
   if(!screen)return;
   screen.classList.toggle('first-setup-login-dark',THEME==='dark');
-  const personalBackground=firstLoginSetupRequired()?'':layer4BackgroundUrl(layer4BackgroundData());
-  const globalBackground=layer4BackgroundUrl(loginBgValue());
-  const background=personalBackground||globalBackground||new URL(DEFAULT_BACKGROUND_URL,document.baseURI).href;
-  screen.style.backgroundImage=`linear-gradient(135deg,rgba(11,22,40,.10),rgba(11,22,40,.02)),url("${background}")`;
+  if(THEME==='dark'){
+    screen.style.backgroundImage='none';
+  }else{
+    const personalBackground=firstLoginSetupRequired()?'':layer4BackgroundUrl(layer4BackgroundData());
+    const globalBackground=layer4BackgroundUrl(loginBgValue());
+    const background=personalBackground||globalBackground||new URL(DEFAULT_BACKGROUND_URL,document.baseURI).href;
+    screen.style.backgroundImage=`linear-gradient(135deg,rgba(11,22,40,.10),rgba(11,22,40,.02)),url("${background}")`;
+  }
   screen.style.backgroundPosition='center,center';
   screen.style.backgroundSize='cover,cover';
   screen.style.backgroundRepeat='no-repeat,no-repeat';

@@ -7,8 +7,8 @@
 }
 .first-setup-screen.first-setup-login-dark{
   color-scheme:dark;
-  --bg:#2c2c2e;
-  --surface:#1c1c1e;
+  --bg:#000;
+  --surface:#192b4f;
   --fill:#2c2c2e;
   --ink:#f5f5f7;
   --muted:#a1a1a6;
@@ -20,6 +20,10 @@
   --err-bg:rgba(255,69,58,.18);
   --err-ink:#ff9a92;
   --shadow-lg:0 24px 64px -16px rgba(0,0,0,.72);
+  background:var(--surface);
+}
+.first-setup-screen.first-setup-login-dark .first-setup-card{
+  background:var(--surface);
 }
 .first-setup-card{
   width:min(100%,600px);
@@ -62,7 +66,7 @@
 .first-setup-upload-icon{display:grid;place-items:center;width:100%;max-width:100%;min-width:0;aspect-ratio:16/9;border:1px dashed var(--line);border-radius:12px;color:var(--brand);font-size:3rem}
 .first-setup-theme{min-height:220px;padding:18px}
 .first-setup-theme-light{background:#fff;color:#1d3550}
-.first-setup-theme-dark{background:#171d35;color:#f4f5ff}
+.first-setup-theme-dark{background:#000;color:#f4f5ff}
 .first-setup-theme-system{grid-column:1/-1;min-height:150px;background:var(--surface);color:var(--ink)}
 .first-setup-theme-system .first-setup-theme-preview{max-width:320px}
 .first-setup-theme-icon{font-size:2.5rem;line-height:1}
