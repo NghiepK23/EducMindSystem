@@ -466,7 +466,7 @@ html,body{background:var(--bg);color:var(--ink)}
 .login-appearance-control-label{font-size:.8125rem;font-weight:650}
 .login-appearance-theme-options{flex:none}
 .login-appearance-controls .login-bg-trigger{width:100%;min-height:42px}
-#app .login-appearance-row .login-bg-panel{position:relative;right:auto;bottom:auto;width:min(100%,520px);margin-top:12px;box-shadow:none}
+#app .login-appearance-row .login-bg-panel{position:relative;right:auto;bottom:auto;width:min(100%,520px);margin:12px auto 0;box-shadow:none}
 #app .login-appearance-row .login-bg-panel h3{margin:0 0 5px;font-size:1rem}
 #app .login-appearance-row .login-bg-panel input[type=url],
 #app .login-appearance-row .login-bg-panel input[type=file]{width:100%;max-width:100%}
