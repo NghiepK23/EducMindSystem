@@ -235,11 +235,11 @@
     } else if (muted) {app.inert = false; muted = false;}
     placeLauncher();
   }
-  function reset() {
+  function reset(preserveBuddySession = false) {
     clearTimeout(expiry);
     setView(null);
     checking?.abort();
-    widget?.destroy();
+    widget?.destroy(preserveBuddySession);
     host.hidden = true;
     view = null;
     key = checking = permission = widget = denied = null;
@@ -312,7 +312,7 @@
       const grant = await EducMindDB.buddyChat('access',{version:1,requestId,context:state.context},controller.signal);
       if (checking !== controller || controller.signal.aborted) return;
       if (grant?.requestId !== requestId || grant?.version !== 1 || !grant.enabled) throw new Error('ACCESS_DENIED');
-      const {mountBuddy} = await import('../buddy/widget.mjs?v=honorific-greeting-2');
+      const {mountBuddy} = await import('../buddy/widget.mjs?v=buddy-session-persistence-1');
       if (checking !== controller || controller.signal.aborted || !allowed() || key !== scopeKey()) return;
       if (!document.getElementById('buddy-font')) {
         const font = document.createElement('link');
@@ -477,7 +477,7 @@
   window.addEventListener('scroll',placeLauncher,{passive:true,capture:true});
   window.addEventListener('resize',placeLauncher,{passive:true});
   window.addEventListener('pagehide',() => {
-    reset();
+    reset(true);
     if (runtimePolicyTimer) clearInterval(runtimePolicyTimer);
     runtimePolicyTimer = null;
   });

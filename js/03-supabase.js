@@ -73,7 +73,9 @@ const EducMindDB=(()=>{
     async buddyChat(operation,body,signal){
       const path={chat:'buddy-chat',access:'buddy-chat/access',verify:'buddy-chat/verify',resources:'buddy-chat/resources'};
       if(!Object.hasOwn(path,operation))throw new Error('INVALID_INPUT');
-      const {data,error}=await supabaseClient.functions.invoke(path[operation],{body,signal,timeout:14000});
+      const {data,error}=await supabaseClient.functions.invoke(path[operation],{
+        body,signal,timeout:operation==='chat'?22000:14000,
+      });
       if(!error)return data;
       const response=error.context;
       let detail;

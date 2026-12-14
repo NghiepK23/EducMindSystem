@@ -1,4 +1,4 @@
-import {action, objectFields, only, uuid, validAction} from '../../../js/buddy/common.mjs';
+import {action, normalize, objectFields, only, uuid, validAction} from '../../../js/buddy/common.mjs';
 import {BuddyError, check, createLimiter, maxBytes, parseInput, requireAccess} from './contract.mjs';
 import {authorize, identify, loadData, recheckScope, resourceTerms, verifyTarget} from './data.mjs';
 import {interpret,interpretAdminQuery} from './language.mjs';
@@ -99,16 +99,25 @@ function resourceAnswer(answer,rows,citation = null,selected = resourceSections(
   };
 }
 
+function resourceMetadataQuestion(message) {
+  const query = normalize(message);
+  return {
+    lesson:/\b(bai nao|bai hoc nao|thuoc bai nao|thuoc bai hoc nao)\b/.test(query),
+    grade:/\b(lop may|khoi may)\b/.test(query),
+  };
+}
+
 async function processChat(db,input,actor,options,signal,guard) {
   const {teacher,admin} = actor;
   const model = payload => askModel(options,payload,signal,() => options.consume(`ai:${db.userId}`,5),{requestId:input.requestId});
   if (input.resourceId) {
     const terms = resourceTerms(input.message);
-    const overview = !terms.length;
-    let rows = (overview
+    const metadataQuestion = resourceMetadataQuestion(input.message);
+    const overview = !terms.length || metadataQuestion.lesson || metadataQuestion.grade;
+    const indexedRows = (overview
       ? await db.resourceFileOverview(actor.course.id,input.resourceId,12)
-      : await db.searchResourceFileChunks(actor.course.id,input.resourceId,terms,8))
-      .filter(row => readableResourceText(row.content));
+      : await db.searchResourceFileChunks(actor.course.id,input.resourceId,terms,8));
+    let rows = indexedRows.filter(row => readableResourceText(row.content));
     const topics = [...new Map(rows.map(row => [row.topic_id,{
       id:row.topic_id,title:row.topic_title,status:'PUBLISHED',
     }])).values()];
@@ -125,18 +134,37 @@ async function processChat(db,input,actor,options,signal,guard) {
         answer:'Mình chưa tìm thấy thông tin phù hợp trong tài liệu đã chọn. Hãy thử hỏi bằng từ khóa khác hoặc bỏ chọn tài liệu để Buddy tìm trong bài học.',
         sources:['resources'],
       };
-    const needsAI = input.aiFallback && (input.forceAI || overview || !evidence);
+    const metadata = metadataQuestion.lesson || metadataQuestion.grade;
+    if (metadata && indexedRows.length) {
+      const first = indexedRows[0];
+      const details = [];
+      if (metadataQuestion.lesson) details.push(`bài “${first.lesson_title}” trong chủ đề “${first.topic_title}”`);
+      if (metadataQuestion.grade) details.push(`lớp ${actor.classroom.grade}`);
+      out = resourceAnswer(
+        `Tài liệu “${first.file_name}” được gắn với ${details.join(' và ')}.`,
+        indexedRows,
+        `${first.topic_title} · ${first.lesson_title} · ${first.file_name}`,
+      );
+    }
+    const needsAI = !metadata && input.aiFallback;
     if (needsAI) {
       if (!rows.length) rows = (await db.resourceFileOverview(actor.course.id,input.resourceId,12))
         .filter(row => readableResourceText(row.content));
       const aiEvidence = resourceSections(rows,4,500);
       let generated = false;
       if (aiEvidence.length && options.explainAI && options.model) {
+        const first = rows[0];
         await guard();
         const suggestion = await model({
           task:'resource_answer',
           language:'vi',
           question:input.message,
+          source:{
+            fileName:first.file_name,
+            topicTitle:first.topic_title,
+            lessonTitle:first.lesson_title,
+            grade:actor.classroom.grade,
+          },
           evidence:aiEvidence,
         });
         await guard();
@@ -347,7 +375,7 @@ export function createHandler(config) {
     const started = performance.now();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal,req.signal]);
-    const timer = setTimeout(() => controller.abort(),12000);
+    let timer;
     try {
       if (origin) {
         requireAccess(options.allowOrigin(origin,req));
@@ -364,6 +392,7 @@ export function createHandler(config) {
       const op = new URL(req.url).pathname.match(/\/buddy-chat(?:\/(access|verify|resources))?\/?$/);
       check(op && req.method === 'POST');
       operation = op[1] || 'chat';
+      timer = setTimeout(() => controller.abort(),operation === 'chat' ? 20000 : 12000);
       if (!options.enabled) throw new BuddyError(503,'BUDDY_DISABLED');
       const body = await readBody(req,signal);
       if (uuid(body?.requestId)) requestId = body.requestId;
@@ -381,7 +410,7 @@ export function createHandler(config) {
       if (err.status === 429) headers['Retry-After'] = '60';
       return json({version:1,requestId,code:err.message,retryable:err.status === 429 || err.message === 'LMS_UNAVAILABLE'},err.status);
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       if (operation !== 'options') options.observe({
         event:'buddy.request',
         requestId,
