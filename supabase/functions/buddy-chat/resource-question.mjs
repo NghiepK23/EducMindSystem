@@ -6,20 +6,23 @@ export function classifyResourceQuestion(message) {
   const query = normalize(queryFromMessage(message));
   const wantsLesson = /\b(bai nao|bai gi|bai hoc nao|ten bai|ten cua bai|thuoc bai)\b/.test(query);
   const wantsGrade = /\b(lop may|khoi may|lop nao|khoi nao)\b/.test(query);
-  if (wantsLesson || wantsGrade) return {intent:'identify',wantsLesson,wantsGrade};
+  const wantsSubject = /\b(mon nao|mon gi|mon hoc nao|thuoc mon|thuoc mon hoc)\b/.test(query);
+  const wantsFile = /\b(file nao|tai lieu nao|ten file|ten tai lieu|day la file gi|day la tai lieu gi)\b/.test(query);
+  if (wantsLesson || wantsGrade || wantsSubject || wantsFile)
+    return {intent:'identify',wantsLesson,wantsGrade,wantsSubject,wantsFile};
   if (/\b(trich nguyen van|trich doan|nguyen van|dung nguyen van)\b/.test(query))
-    return {intent:'quote',wantsLesson:false,wantsGrade:false};
+    return {intent:'quote',wantsLesson:false,wantsGrade:false,wantsSubject:false,wantsFile:false};
   if (/\b(slide|trang|page)\s*(?:so|thu)?\s*\d+\b/.test(query))
-    return {intent:'slide',wantsLesson:false,wantsGrade:false};
+    return {intent:'slide',wantsLesson:false,wantsGrade:false,wantsSubject:false,wantsFile:false};
   if (/\b(noi de hieu hon|giai thich de hieu hon|don gian hon)\b/.test(query))
-    return {intent:'explain',wantsLesson:false,wantsGrade:false};
+    return {intent:'explain',wantsLesson:false,wantsGrade:false,wantsSubject:false,wantsFile:false};
   if (/\b(tom tat|noi dung chinh|y chinh|tong quan|noi ve gi|gioi thieu)\b/.test(query))
-    return {intent:'summary',wantsLesson:false,wantsGrade:false};
+    return {intent:'summary',wantsLesson:false,wantsGrade:false,wantsSubject:false,wantsFile:false};
   if (/\b(giai thich|de hieu|don gian|khai niem|vi du|tai sao|y nghia)\b/.test(query))
-    return {intent:'explain',wantsLesson:false,wantsGrade:false};
+    return {intent:'explain',wantsLesson:false,wantsGrade:false,wantsSubject:false,wantsFile:false};
   if (/\b(trich xuat|liet ke|cho biet|bao gom|thong tin nao|muc tieu nao)\b/.test(query))
-    return {intent:'extract',wantsLesson:false,wantsGrade:false};
-  return {intent:'question',wantsLesson:false,wantsGrade:false};
+    return {intent:'extract',wantsLesson:false,wantsGrade:false,wantsSubject:false,wantsFile:false};
+  return {intent:'question',wantsLesson:false,wantsGrade:false,wantsSubject:false,wantsFile:false};
 }
 
 export function requestedResourceLocator(message,previousQuestion = '') {

@@ -1103,8 +1103,10 @@ body{
   box-shadow:0 8px 24px -20px rgba(48,96,124,.28);
 }
 #app .teacher-dashboard .td-metrics{
-  width:min(100%,960px);
+  width:fit-content;
+  max-width:100%;
   margin-inline:auto;
+  grid-auto-rows:1fr;
   gap:12px;
   border:0;
 }
@@ -1293,6 +1295,7 @@ body{
 .db-question-import-help{grid-column:1/-1;margin:0;padding:0 14px}
 .db-question-import-card{grid-column:1/-1}
 #app .teacher-layout .view .db-question-import-source{position:relative;border-top:0}
+#app .teacher-layout .view .db-question-import-source:has(#db-q-template-menu:not([hidden])){z-index:42}
 #app .teacher-layout .view .db-question-import-source::before{content:"";position:absolute;top:-8px;left:0;right:0;border-top:1px solid var(--line)}
 #app .teacher-layout .view .db-question-import-card{padding-top:0}
 .db-class-import-heading{display:flex;align-items:center;gap:8px}

@@ -1,6 +1,7 @@
 // Phần công khai dùng ở cả hai phía. Không đặt bí mật, dữ liệu lớp hay quyền truy vấn ở đây.
 export const normalize = value => String(value).normalize('NFD').replace(/\p{M}/gu, '')
   .toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+export const promptId = label => normalize(label).replaceAll(' ', '-');
 export const uuid = value => typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value);
 export const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const only = (obj, keys) => record(obj) && Object.keys(obj).every(k => keys.includes(k));

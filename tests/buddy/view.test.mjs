@@ -36,6 +36,20 @@ test('accepts and labels citations from indexed learning resources',() => {
   assert.match(sourceLine(reply,'Asia/Ho_Chi_Minh'),/Tài liệu học tập/);
 });
 
+test('accepts Gemini answers grounded in selected learning resources only',() => {
+  const requestId = 'b2388920-3fcf-46a1-b8d3-e7685d4cb687';
+  const reply = {
+    version:1,requestId,intent:'explain',intentSource:'assisted',status:'ok',
+    answer:'Máy tính biến đổi dữ liệu thành thông tin có ích.',advice:null,explanation:null,
+    ref:{intent:'explain',lessonId:'d40a85c1-21c5-448f-a2f0-a75569f67d7f'},
+    sources:['resources'],asOf:'2026-12-13T15:00:00.000Z',actions:[],choices:[],code:null,
+  };
+
+  assert.equal(validate(reply,requestId,false).answer,reply.answer);
+  assert.throws(() => validate({...reply,sources:[]},requestId,false),{message:'LMS_UNAVAILABLE'});
+  assert.throws(() => validate({...reply,sources:null},requestId,false),{message:'LMS_UNAVAILABLE'});
+});
+
 test('formats extracted resource text into readable headings and numbered items',() => {
   const parsed = parseResourceAnswer([
     '12',

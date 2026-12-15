@@ -16,13 +16,23 @@ const staffOnly = /\b(phai cham|cho danh gia cua lop|ti le nop cua lop|danh sach
 const timeLeft = /\b(con (?:lai )?(bao lau|may phut|bao nhieu (phut|gio)|may gio)|khi nao (phai )?nop|han (la )?(luc nao|khi nao|may gio))\b/;
 const adminPlans = new Map([
   ['tong quan he thong hien tai the nao',{entity:'system_overview',operation:'list',filter:'all'}],
+  ['tong quan he thong',{entity:'system_overview',operation:'list',filter:'all'}],
   ['tong so tai khoan la bao nhieu',{entity:'admin_accounts',operation:'count',filter:'all'}],
+  ['co bao nhieu tai khoan',{entity:'admin_accounts',operation:'count',filter:'all'}],
   ['co bao nhieu tai khoan hoc sinh',{entity:'admin_accounts',operation:'count',filter:'students'}],
   ['co bao nhieu tai khoan giao vien',{entity:'admin_accounts',operation:'count',filter:'teachers'}],
   ['co bao nhieu tai khoan dang truc tuyen',{entity:'admin_accounts',operation:'count',filter:'online'}],
+  ['co bao nhieu tai khoan bi khoa',{entity:'admin_accounts',operation:'count',filter:'locked'}],
+  ['co bao nhieu tai khoan moi trong 7 ngay qua',{entity:'admin_accounts',operation:'count',filter:'new_7d'}],
   ['co bao nhieu lop hoc dang hoat dong',{entity:'admin_classes',operation:'count',filter:'active'}],
+  ['co bao nhieu lop dang hoat dong',{entity:'admin_classes',operation:'count',filter:'active'}],
+  ['danh sach lop hoc dang hoat dong',{entity:'admin_classes',operation:'list',filter:'active'}],
   ['danh sach lop hoc dang bi khoa',{entity:'admin_classes',operation:'list',filter:'locked'}],
+  ['danh sach lop bi khoa',{entity:'admin_classes',operation:'list',filter:'locked'}],
   ['toan he thong co bao nhieu khoa hoc bai hoc va bai tap',{entity:'admin_content',operation:'list',filter:'all'}],
+  ['noi dung he thong co bao nhieu bai hoc',{entity:'admin_content',operation:'list',filter:'all'}],
+  ['co bao nhieu nhat ky quan tri',{entity:'admin_audit',operation:'count',filter:'all'}],
+  ['co bao nhieu gop y',{entity:'user_feedback',operation:'count',filter:'all'}],
 ]);
 export function interpretAdminQuery(input) {
   const q = normalize(input.message);

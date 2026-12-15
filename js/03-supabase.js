@@ -71,10 +71,10 @@ const EducMindDB=(()=>{
 
     /* Buddy: phiên của người dùng hiện hành. Không dùng kênh quản trị, không ghi nội dung chat vào log. */
     async buddyChat(operation,body,signal){
-      const path={chat:'buddy-chat',access:'buddy-chat/access',verify:'buddy-chat/verify',resources:'buddy-chat/resources'};
+      const path={chat:'buddy-chat',access:'buddy-chat/access',verify:'buddy-chat/verify',resources:'buddy-chat/resources',suggestions:'buddy-chat/suggestions'};
       if(!Object.hasOwn(path,operation))throw new Error('INVALID_INPUT');
       const {data,error}=await supabaseClient.functions.invoke(path[operation],{
-        body,signal,timeout:operation==='chat'?22000:14000,
+        body,signal,timeout:operation==='chat'?42000:14000,
       });
       if(!error)return data;
       const response=error.context;
@@ -83,6 +83,33 @@ const EducMindDB=(()=>{
       const fallback={401:'SESSION_EXPIRED',403:'ACCESS_DENIED',409:'CONTEXT_CHANGED',429:'RATE_LIMITED'};
       const code=detail?.version===1?detail.code:fallback[response?.status]||'LMS_UNAVAILABLE';
       throw Object.assign(new Error(code),{code,retryable:detail?.retryable,retryAfter:response?.headers?.get('Retry-After')});
+    },
+    async indexBuddyResourceChunks(resourceId,contentHash,chunks){
+      const {data,error}=await supabaseClient.functions.invoke('buddy-resource-index',{
+        body:{resourceId,contentHash,chunks},timeout:120000,
+      });
+      if(!error){
+        if(!Number.isSafeInteger(data?.count))return {data:null,error:Object.assign(
+          new Error('Máy chủ chưa xác nhận đã lập chỉ mục đủ nội dung.'),{code:'INDEXING_UNAVAILABLE'},
+        )};
+        return {data:data.count,error:null};
+      }
+      const response=error.context;
+      let detail;
+      try{detail=await response.clone().json()}catch(_){}
+      const fallback={401:'SESSION_EXPIRED',403:'ACCESS_DENIED',409:'INDEXING_IN_PROGRESS',429:'RATE_LIMITED'};
+      const code=typeof detail?.error==='string'?detail.error:fallback[response?.status]||'EMBEDDING_UNAVAILABLE';
+      const messages={
+        SESSION_EXPIRED:'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.',
+        ACCESS_DENIED:'Bạn không có quyền lập chỉ mục tài liệu này.',
+        INDEXING_IN_PROGRESS:'Tài liệu đang được lập chỉ mục ở một thẻ khác.',
+        EMBEDDING_FAILED:'Dịch vụ embedding trả về dữ liệu không hợp lệ.',
+        EMBEDDING_UNAVAILABLE:'Không kết nối được dịch vụ embedding Gemini. Hãy kiểm tra cấu hình rồi thử lại.',
+        INDEXING_UNAVAILABLE:'Máy chủ chưa lưu được chỉ mục ngữ nghĩa. Hãy thử lại.',
+        INVALID_INPUT:'Dữ liệu lập chỉ mục không hợp lệ.',
+        INPUT_TOO_LARGE:'Tài liệu có quá nhiều nội dung để lập chỉ mục.',
+      };
+      return {data:null,error:Object.assign(new Error(messages[code]||'Không lập chỉ mục được tài liệu.'),{code})};
     },
     buddyHistoryList:()=>rpc('buddy_chat_history_list',{}),
     buddyHistorySave:(id,title,turns,contextKey,createdAt)=>rpc('buddy_chat_history_save',{
@@ -244,6 +271,8 @@ const EducMindDB=(()=>{
     uploadResourceFile:(path,file,contentType,onProgress)=>storageUpload('educmind-resources',path,file,contentType,false,onProgress),
     removeResourceFile:(path)=>supabaseClient.storage.from('educmind-resources').remove([path]),
     downloadResourceFile:(path)=>supabaseClient.storage.from('educmind-resources').download(path),
+    resourcePreviewFileInfo:(id)=>from('resources').select('id,storage_path,file_name,mime_type,kind')
+      .eq('id',id).eq('kind','FILE').is('deleted_at',null).single(),
     resourceFileUrl:(path,name)=>supabaseClient.storage.from('educmind-resources').createSignedUrl(path,3600,name?{download:name}:undefined),
     listBuddyResourceIngestion:(resourceIds)=>resourceIds.length
       ?from('buddy_resource_ingestion').select('resource_id,status,chunk_count,error_code,updated_at').in('resource_id',resourceIds)

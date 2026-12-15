@@ -157,13 +157,13 @@ function docxRows(z){
 }
 async function readWorkbookSheets(f){
   const ext=(f.name.split('.').pop()||'').toLowerCase(),buf=await f.arrayBuffer();
-  if(ext==='xlsx'||ext==='xls'||ext==='csv'){
+  if(ext==='xlsx'||ext==='xlsm'||ext==='xls'||ext==='csv'){
     if(typeof XLSX!=='undefined'){
       const wb=ext==='csv'?XLSX.read(new TextDecoder('utf-8').decode(buf),{type:'string'}):XLSX.read(buf,{type:'array'});
       return wb.SheetNames.map(name=>({name,rows:XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:false})}));
     }
     if(ext==='csv')return [{name:f.name,rows:csvRows(new TextDecoder('utf-8').decode(buf))}];
-    if(ext==='xlsx')return xlsxSheets(await unzipBuf(buf));
+    if(ext==='xlsx'||ext==='xlsm')return xlsxSheets(await unzipBuf(buf));
     throw new Error('Không đọc được tệp .xls khi trang chạy không có mạng. Hãy lưu lại thành .xlsx hoặc .csv rồi tải lên.');
   }
   if(ext==='docx'){
@@ -203,7 +203,7 @@ let resourceAsrPromise=null;
 let resourceMediaQueue=Promise.resolve();
 function dbResourceIndexSupported(name,mime=''){
   const ext=(String(name||'').split('.').pop()||'').toLowerCase();
-  return ['pptx','docx','xlsx','xls','csv','pdf','html','htm',...RESOURCE_RASTER_EXTENSIONS,
+  return [  'pptx','docx','xlsx','xlsm','xls','csv','pdf','html','htm',...RESOURCE_RASTER_EXTENSIONS,
     'txt','md','json','xml','js','ts','jsx','tsx','css','scss','py','java','c','cpp','h','hpp','cs',
     'php','rb','go','rs','sql','yml','yaml','sh','toml','log',...RESOURCE_MEDIA_EXTENSIONS].includes(ext)
     ||String(mime||'').startsWith('text/')
@@ -762,7 +762,7 @@ async function resourceMediaSections(file,isVideo,onProgress){
     release();
   }
 }
-async function dbExtractResourceContent(file,onProgress){
+async function resourceExtractSections(file,onProgress){
   const name=String(file?.name||'');
   const ext=(name.split('.').pop()||'').toLowerCase();
   let sections;
@@ -771,7 +771,7 @@ async function dbExtractResourceContent(file,onProgress){
     sections=await resourceMediaSections(file,mime.startsWith('video/')||['mp4','webm','ogv','mov','m4v'].includes(ext),onProgress);
   else if(['pptx'].includes(ext))sections=await resourcePptxSections(file,onProgress);
   else if(['docx'].includes(ext))sections=await resourceDocxSections(file,onProgress);
-  else if(['xlsx','xls','csv'].includes(ext))sections=await resourceSpreadsheetSections(file);
+  else if(['xlsx','xlsm','xls','csv'].includes(ext))sections=await resourceSpreadsheetSections(file);
   else if(ext==='pdf'||mime==='application/pdf')sections=await resourcePdfSections(file,onProgress);
   else if(['html','htm'].includes(ext)||file.type==='text/html')sections=await resourceHtmlSections(file);
   else if(RESOURCE_RASTER_EXTENSIONS.includes(ext)||RESOURCE_RASTER_MIMES.includes(mime))
@@ -780,14 +780,32 @@ async function dbExtractResourceContent(file,onProgress){
     ||String(file.type||'').startsWith('text/'))sections=await resourcePlainText(file);
   else throw resourceReadError('UNSUPPORTED_FORMAT','Định dạng này chưa được hỗ trợ để lập chỉ mục.');
   resourceReport(onProgress,'Đã trích xuất xong; đang chuẩn bị lưu nội dung…',0.92);
+  return sections;
+}
+async function dbExtractResourceContent(file,onProgress){
+  const sections=await resourceExtractSections(file,onProgress);
   const chunks=resourceChunks(sections);
   const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
   const contentHash=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
   return {chunks,contentHash};
 }
+async function dbReadResourcePreview(file,onProgress){
+  if(file.size>50*1048576)throw resourceReadError('CONTENT_LIMIT','Tệp vượt quá giới hạn 50 MB.');
+  const ext=(String(file.name||'').split('.').pop()||'').toLowerCase();
+  if(['xlsx','xlsm','xls','csv'].includes(ext))
+    return {kind:'spreadsheet',sheets:await readWorkbookSheets(file)};
+  if(ext==='docx'&&typeof mammoth!=='undefined'){
+    const result=await mammoth.convertToHtml({arrayBuffer:await file.arrayBuffer()});
+    return {kind:'document-html',html:result.value};
+  }
+  const sections=await resourceExtractSections(file,onProgress);
+  resourceChunks(sections);
+  return {kind:ext==='pptx'?'slides':'text',sections};
+}
 function dbResourceIndexErrorCode(error){
-  return ['UNSUPPORTED_FORMAT','EMPTY_CONTENT','CONTENT_LIMIT','EXTRACTION_FAILED'].includes(error?.code)
-    ? error.code : 'EXTRACTION_FAILED';
+  const code=error?.code||error?.raw?.code;
+  return ['UNSUPPORTED_FORMAT','EMPTY_CONTENT','CONTENT_LIMIT','EXTRACTION_FAILED',
+    'EMBEDDING_FAILED','EMBEDDING_UNAVAILABLE'].includes(code) ? code : 'EXTRACTION_FAILED';
 }
 async function dbIndexResourceContent(resource,file=null,onProgress=null){
   if(!file){
@@ -804,8 +822,16 @@ async function dbIndexResourceContent(resource,file=null,onProgress=null){
     onProgress(message,latestPercent);
   };
   const {chunks,contentHash}=await dbExtractResourceContent(file,report);
-  if(typeof onProgress==='function')onProgress('Đang lưu nội dung Buddy vào kho…',90);
-  const count=await dbCall(EducMindDB.saveBuddyResourceChunks(resource.id,contentHash,chunks));
+  if(typeof onProgress==='function')onProgress('Đang tạo embedding cho nội dung tài liệu…',86);
+  let count;
+  try{
+    count=await dbCall(EducMindDB.indexBuddyResourceChunks(resource.id,contentHash,chunks));
+  }catch(error){
+    const code=error?.raw?.code||error?.code;
+    if(['EMBEDDING_FAILED','EMBEDDING_UNAVAILABLE'].includes(code))
+      throw resourceReadError(code,error.message||'Không tạo được embedding cho tài liệu.');
+    throw error;
+  }
   if(count!==chunks.length)throw resourceReadError('EXTRACTION_FAILED','Máy chủ chưa xác nhận đã lưu đủ nội dung trích xuất.');
   if(typeof onProgress==='function')onProgress('Đã lưu xong nội dung Buddy…',100);
   return count;

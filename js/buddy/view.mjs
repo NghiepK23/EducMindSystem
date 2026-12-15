@@ -1,4 +1,4 @@
-import {objectFields, only, pages, uuid, validAction, validRef, intents, lookup, allowedIntents} from './common.mjs?v=buddy-resource-1';
+import {objectFields, only, pages, promptId, uuid, validAction, validRef, intents, lookup, allowedIntents} from './common.mjs?v=buddy-dynamic-prompts-1';
 
 export function el(tag,cls = '',text = '') {
   const node = document.createElement(tag);
@@ -60,7 +60,7 @@ export function personalizeTeacherText(text,honorific) {
 }
 
 // Các thẻ này chỉ điền câu hỏi. Mọi câu đều được xử lý như khi gõ vào ô soạn.
-export function prompts(scope) {
+function basePrompts(scope) {
   const {context,teacher} = scope;
   if (scope.admin) return [
     ['overview','Tổng quan hệ thống','Tổng quan hệ thống hiện tại thế nào?'],
@@ -123,6 +123,37 @@ export function prompts(scope) {
     ['trend','Xu hướng 7 ngày','Tỷ lệ câu đúng 7 ngày qua?'],['practice','Luyện tập','Em còn mấy lượt luyện tập?'],
     ['query','Thông báo mới','Em có thông báo nào chưa xem?'],['query','Nội dung lớp','Trong lớp hiện có những gì?'],
   ];
+}
+const extraPrompts = scope => scope.admin ? [
+  ['people','Tài khoản bị khóa','Có bao nhiêu tài khoản bị khóa?'],
+  ['people','Tài khoản mới','Có bao nhiêu tài khoản mới trong 7 ngày qua?'],
+  ['overview','Danh sách lớp hoạt động','Danh sách lớp học đang hoạt động?'],
+  ['query','Nhật ký quản trị','Có bao nhiêu nhật ký quản trị?'],
+  ['query','Góp ý','Có bao nhiêu góp ý?'],
+] : scope.teacher ? [
+  ['plan','Sĩ số lớp','Lớp đang có bao nhiêu học sinh?'],
+  ['people','Cần quan tâm','Ai cần hỗ trợ theo Báo cáo?'],
+] : scope.student ? [
+  ['plan','Hạn sắp đến','Bài nào sắp hết hạn?'],
+  ['plan','Hạn hôm nay','Bài nào đến hạn hôm nay?'],
+  ['query','Thông báo chưa đọc','Em có bao nhiêu thông báo chưa đọc?'],
+  ['work','Bài có thể nộp','Em còn bài nào có thể nộp ngay?'],
+] : [];
+export function promptCatalog(scope) {
+  const cards = [...basePrompts(scope),...extraPrompts(scope)];
+  const seen = new Set();
+  return cards.filter(([,label]) => {
+    const id = promptId(label);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  }).map(([symbol,label,text]) => ({id:promptId(label),symbol,label,text}));
+}
+export function prompts(scope, ids = null) {
+  if (ids === null) return basePrompts(scope);
+  const catalog = new Map(promptCatalog(scope).map(card => [card.id,card]));
+  return ids.map(id => catalog.get(id)).filter(Boolean)
+    .map(({symbol,label,text}) => [symbol,label,text]);
 }
 export function nextQuestions(reply,teacher,admin = false) {
   if (reply.status === 'refused' || reply.mood || reply.choices?.length) return [];

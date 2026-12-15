@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {acceptClassification,acceptResourceAnswer,classification,explanation,isQueryLike} from '../../supabase/functions/buddy-chat/ai.mjs';
+import {acceptCitedResourceAnswer,acceptClassification,acceptResourceAnswer,classification,explanation,isQueryLike} from '../../supabase/functions/buddy-chat/ai.mjs';
 import {createGoogleProvider} from '../../supabase/functions/buddy-chat/providers/google.mjs';
 import {localReply,normalize,validAction} from '../../js/buddy/common.mjs';
 import {execute} from '../../supabase/functions/buddy-chat/service.mjs';
@@ -12,8 +12,9 @@ import {connect} from '../../supabase/functions/buddy-chat/supabase.mjs';
 import {calendar} from '../../supabase/functions/buddy-chat/facts.mjs';
 import {review} from '../../supabase/functions/buddy-chat/teacher.mjs';
 import {progress} from '../../supabase/functions/buddy-chat/student.mjs';
-import {greetingCopy,nextQuestions,personalizeTeacherText,prompts,validate} from '../../js/buddy/view.mjs';
+import {greetingCopy,nextQuestions,personalizeTeacherText,promptCatalog,prompts,validate} from '../../js/buddy/view.mjs';
 import {layout} from '../../js/buddy/layout.mjs';
+import {classifyResourceQuestion,explicitResourceGrade,requestedResourceLocator,selectResourceRows} from '../../supabase/functions/buddy-chat/resource-question.mjs';
 
 const student = {teacher:false};
 const teacher = {teacher:true};
@@ -72,6 +73,75 @@ test('retrieves indexed file text with page citations only from published unlock
   assert.equal(retrieveResourceEvidence(data,'Nêu nội dung slide về dữ liệu','lesson-2'),null);
 });
 
+test('recovers a semantic file match when query and content share no lexical terms',() => {
+  const query = 'Vai trò của bộ phận đầu ra là gì?';
+  const content = 'Màn hình giúp hiển thị hình ảnh và chữ viết từ máy tính.';
+  const contentTerms = new Set(resourceTerms(content));
+  assert.deepEqual(resourceTerms(query).filter(term => contentTerms.has(term)),[]);
+  const data = {
+    topics:[{id:'topic-1',title:'Khoa học',status:'PUBLISHED'}],
+    lessons:[{id:'lesson-1',topic_id:'topic-1',title:'Bài 1',status:'PUBLISHED',open:true}],
+    resourceChunks:[{
+      resource_id:'resource-semantic',lesson_id:'lesson-1',file_name:'Bai-hoc.pdf',
+      source_locator:'Trang 5',content,
+      matched_terms:0,semantic_score:0.71,hybrid_score:0.02,
+    }],
+  };
+  const evidence = retrieveResourceEvidence(data,query);
+  assert.equal(evidence.resource_id,'resource-semantic');
+  assert.match(evidence.citation,/Trang 5/);
+  assert.equal(retrieveResourceEvidence({
+    ...data,resourceChunks:[{...data.resourceChunks[0],semantic_score:0.34}],
+  },query),null);
+});
+
+test('answers the lesson-objective prompt from topic, lesson, and learning objectives only',async () => {
+  const userId = '7769c5e1-1b3a-419c-8e92-06c40f22e14e';
+  const classId = 'c3e6e2fc-7d70-4ac7-a74f-2ac5c001ed44';
+  const courseId = '3b01ec51-151e-48f0-ac0a-f6b71deeb922';
+  const topicId = 'f7f2037e-29c2-42de-9ab1-98ac44af0144';
+  const lessonId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
+  const db = {
+    userId,now:() => Date.parse('2026-01-01T00:00:00Z'),
+    async unlocks() { return [{lesson_id:lessonId,unlocked:true}]; },
+    async searchResourceChunks() {
+      throw new Error('objective questions must not search file transcripts');
+    },
+    async select(table,fields) {
+      if (table === 'profiles') return [{id:userId,role:'TEACHER',account_locked:false}];
+      if (table === 'classes') return [{id:classId,name:'10A1',grade:10,admin_locked:false,owner_teacher_id:userId}];
+      if (table === 'courses') return [{id:courseId,class_id:classId,title:'Tin học',sequential_unlock:false}];
+      if (table === 'class_members') return [{student_id:userId}];
+      if (table === 'course_topics') return [{
+        id:topicId,title:'Máy tính và xã hội tri thức',
+        description:'Chủ đề về hệ điều hành và máy tính cá nhân.',
+        status:'PUBLISHED',display_order:1,created_at:'2026-01-01T00:00:00Z',
+      }];
+      if (table === 'lessons') return fields === 'id,description'
+        ? [{id:lessonId,description:'Tìm hiểu chức năng và vai trò của hệ điều hành.'}]
+        : [{id:lessonId,topic_id:topicId,title:'Bài 1. Hệ điều hành',status:'PUBLISHED',
+          display_order:1,created_at:'2026-01-01T00:00:00Z'}];
+      if (table === 'learning_objectives') return [{
+        id:'objective-1',lesson_id:lessonId,code:'LO01',
+        description:'Nêu được các nhóm chức năng chính của hệ điều hành.',
+      }];
+      if (['assignments','assignment_objectives'].includes(table)) return [];
+      throw new Error(`Unexpected table: ${table}`);
+    },
+  };
+  const reply = await execute(db,{
+    version:1,requestId:'d40a85c1-21c5-448f-a2f0-a75569f67d7f',
+    message:'Giải thích mục tiêu của bài này',
+    context:{classId,courseId,topicId,lessonId,timeZone:'Asia/Ho_Chi_Minh',page:'content'},
+  },'chat',{enabled:true,consume:() => true},new AbortController().signal);
+
+  assert.equal(reply.intent,'explain');
+  assert.match(reply.answer,/Chủ đề: Máy tính và xã hội tri thức/);
+  assert.match(reply.answer,/Bài học: Bài 1\. Hệ điều hành/);
+  assert.match(reply.answer,/LO01 · Nêu được các nhóm chức năng chính của hệ điều hành/);
+  assert.doesNotMatch(reply.answer,/Bai_2_Thuc_hanh_Windows|Lời thoại|Hôm nay, chúng ta/);
+});
+
 test('rejects OCR fragments dominated by symbols while retaining readable slide text', () => {
   const noisy = 'yy» ‹ ee € _. 2 i & - SA. .—.. . sẽ —— 1z GÀ 22A | ¬t< ) ¬& aL Ñ | : oi -4 a! | | | : 0® 32222/9/739759322,/8 >> Aa';
   const noisyDiagram = 'Le“ - me ALM i H | — | : - | Ÿ 41S hen. => ý 1! 12 133 14 Te \\ 10 10 20 21 25 26 27 20 i _— . re - . ặ . 3 —1 ) Í hg 3 — 2 « Lợi El 1 Pm ~ là... | = B= M - : xxx 3 H E | i L Ñ | Kp 7 -E : | - | | | . _ ¢ —. \\ a x<^ — i 2e) dl > CT ea ~ = < rm » CT — — To0n —WÁ - ‘ 4 VN A = § 2';
@@ -85,7 +155,28 @@ test('treats generic slide-content questions as document overview requests', () 
   assert.deepEqual(resourceTerms('slide này có nội dung gì?'),[]);
   assert.deepEqual(resourceTerms('slide này có những nội dung nào?'),[]);
   assert.deepEqual(resourceTerms('tài liệu này nói về gì?'),[]);
+  assert.deepEqual(resourceTerms('Slide 1'),['1']);
   assert.deepEqual(resourceTerms('nội dung slide về tế bào là gì?'),['te','bao']);
+});
+
+test('classifies resource intents, locates a requested slide, and only extracts an explicit grade', () => {
+  const rows = [
+    {chunk_index:0,source_locator:'Slide 1',content:'Mục tiêu tiết học'},
+    {chunk_index:1,source_locator:'Slide 2',content:'Lớp 10: hệ điều hành'},
+    {chunk_index:11,source_locator:'Slide 12',content:'Quản lý tệp và thư mục'},
+    {chunk_index:12,source_locator:'Slide 13',content:'Nội dung OCR nhiễu'},
+  ];
+  assert.equal(classifyResourceQuestion('Đây là slide bài nào? Lớp mấy?').intent,'identify');
+  assert.equal(classifyResourceQuestion('Tài liệu này thuộc môn nào?').intent,'identify');
+  assert.equal(classifyResourceQuestion('Đây là file nào?').wantsFile,true);
+  assert.equal(classifyResourceQuestion('Nói dễ hiểu hơn').intent,'explain');
+  assert.equal(classifyResourceQuestion('Trích nguyên văn đoạn này').intent,'quote');
+  assert.equal(classifyResourceQuestion('Tóm tắt tài liệu').intent,'summary');
+  assert.equal(requestedResourceLocator('Nội dung slide 12 là gì?'),12);
+  assert.deepEqual(selectResourceRows(rows,classifyResourceQuestion('Nội dung slide 12 là gì?'),12),[rows[2]]);
+  assert.equal(explicitResourceGrade(rows),10);
+  assert.equal(explicitResourceGrade([{content:'Lớp học điều hành hệ thống.'}]),null);
+  assert.equal(explicitResourceGrade([{content:'Lớp 10'}, {content:'Khối 11'}]),null);
 });
 
 test('golden RAG set reaches 100% precision@5 for Vietnamese concept lookup', () => {
@@ -193,7 +284,7 @@ test('answers only from the explicitly selected indexed resource', async () => {
   };
   const reply = await execute(db,{
     version:1,requestId:'b2388920-3fcf-46a1-b8d3-e7685d4cb687',
-    message:'Ví dụ tế bào',resourceId,aiFallback:true,
+    message:'Ví dụ tế bào',resourceId,
     context:{classId,courseId,timeZone:'Asia/Ho_Chi_Minh',page:'home'},
   },'chat',{
     enabled:true,explainAI:true,model:async () => {modelCalled=true;throw new Error('selected-file answers must stay local');},
@@ -201,7 +292,8 @@ test('answers only from the explicitly selected indexed resource', async () => {
   },new AbortController().signal);
 
   assert.equal(reply.intent,'explain');
-  assert.match(reply.answer,/Nguồn: Sinh học · Cấu tạo tế bào · Tế bào\.pdf · Trang 4/);
+  assert.match(reply.answer,/tại Trang 4/);
+  assert.doesNotMatch(reply.answer,/Tế bào có màng sinh chất bao bọc/);
   assert.deepEqual(reply.sources,['resources']);
   assert.equal(reply.ref.lessonId,lessonId);
   assert.equal(modelCalled,false);
@@ -223,7 +315,7 @@ function selectedResourceFixture({searchRows = [],overviewRows = []} = {}) {
     async resourceFileOverview(course,id,limit) {
       assert.equal(course,courseId);
       assert.equal(id,resourceId);
-      assert.equal(limit,12);
+      assert.equal(limit,20);
       return overviewRows;
     },
     async select(table) {
@@ -237,7 +329,64 @@ function selectedResourceFixture({searchRows = [],overviewRows = []} = {}) {
   return {db,resourceId,classId,courseId};
 }
 
-test('uses Gemini only as a selected-file fallback when local retrieval finds no match', async () => {
+test('identifies a selected file without inferring its grade from the open classroom', async () => {
+  const topicId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
+  const lessonId = 'd40a85c1-21c5-448f-a2f0-a75569f67d7f';
+  const section = {
+    resource_id:'f7f2037e-29c2-42de-9ab1-98ac44af0144',lesson_id:lessonId,topic_id:topicId,
+    lesson_title:'Bài 1. Thông tin và xử lý thông tin',topic_title:'Máy tính và xã hội tri thức',
+    file_name:'Slide Bài giảng điện tử.pptx',chunk_index:0,source_locator:'Slide 10',
+    content:'Mục tiêu tiết học: nêu được chức năng chính của hệ điều hành.',
+  };
+  const {db,resourceId,classId,courseId} = selectedResourceFixture({overviewRows:[section]});
+  let modelPayload;
+  const reply = await execute(db,{
+    version:1,requestId:'b2388920-3fcf-46a1-b8d3-e7685d4cb687',
+    message:'Đây là slide bài nào? Lớp mấy?',resourceId,aiFallback:true,
+    context:{classId,courseId,timeZone:'Asia/Ho_Chi_Minh',page:'home'},
+  },'chat',{
+    enabled:true,explainAI:true,model:async payload => {
+      modelPayload = payload;
+      return {claims:[{
+        text:'Tài liệu thuộc Bài 1. Thông tin và xử lý thông tin; khối lớp chưa xác định được từ nội dung file.',
+        locators:['Slide 10'],
+      }]};
+    },
+    consume:() => true,
+  },new AbortController().signal);
+
+  assert.match(reply.answer,/Bài 1\. Thông tin và xử lý thông tin/);
+  assert.match(reply.answer,/khối lớp chưa xác định được/);
+  assert.match(reply.answer,/Nguồn: Máy tính và xã hội tri thức · Bài 1\. Thông tin và xử lý thông tin · Slide Bài giảng điện tử\.pptx/);
+  assert.equal(modelPayload.resourceIntent,'identify');
+  assert.equal(Object.hasOwn(modelPayload.source,'grade'),false);
+  assert.deepEqual(modelPayload.evidence,[{locator:'Slide 10',content:section.content}]);
+  assert.equal(reply.intentSource,'assisted');
+});
+
+test('uses selected-file metadata when OCR evidence is unreadable without guessing the grade',async () => {
+  const topicId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
+  const lessonId = 'd40a85c1-21c5-448f-a2f0-a75569f67d7f';
+  const section = {
+    resource_id:'f7f2037e-29c2-42de-9ab1-98ac44af0144',lesson_id:lessonId,topic_id:topicId,
+    lesson_title:'Bài 1. Thông tin và xử lý thông tin',topic_title:'Máy tính và xã hội tri thức',
+    file_name:'Slide Bài giảng điện tử.pptx',chunk_index:0,source_locator:'Slide 1',
+    content:'yy» ‹ ee € _. 2 i & - SA. .—.. . sẽ —— 1z GÀ 22A | ¬t< ) ¬& aL Ñ',
+  };
+  const {db,resourceId,classId,courseId} = selectedResourceFixture({overviewRows:[section]});
+  const reply = await execute(db,{
+    version:1,requestId:'b2388920-3fcf-46a1-b8d3-e7685d4cb687',
+    message:'Đây là slide bài nào? Lớp mấy?',resourceId,aiFallback:true,
+    context:{classId,courseId,timeZone:'Asia/Ho_Chi_Minh',page:'home'},
+  },'chat',{enabled:true,explainAI:true,consume:() => true},new AbortController().signal);
+
+  assert.match(reply.answer,/Bài 1\. Thông tin và xử lý thông tin/);
+  assert.match(reply.answer,/khối lớp chưa xác định được từ nội dung file/);
+  assert.doesNotMatch(reply.answer,/lớp 10|yy»/);
+  assert.match(reply.answer,/Slide Bài giảng điện tử\.pptx/);
+});
+
+test('uses Gemini to answer from retrieved selected-file evidence', async () => {
   const topicId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
   const lessonId = 'd40a85c1-21c5-448f-a2f0-a75569f67d7f';
   const section = {
@@ -245,7 +394,11 @@ test('uses Gemini only as a selected-file fallback when local retrieval finds no
     lesson_title:'Bài 1',topic_title:'Tin học',file_name:'Slide.pptx',
     chunk_index:0,source_locator:'Slide 2',content:'Máy tính xử lý dữ liệu để tạo ra thông tin.',
   };
-  const {db,resourceId,classId,courseId} = selectedResourceFixture({overviewRows:[section]});
+  const secondSection = {...section,chunk_index:1,source_locator:'Slide 3',
+    content:'Thông tin được lưu trữ và truyền đi dưới dạng dữ liệu.'};
+  const unusedSection = {...section,chunk_index:2,source_locator:'Slide 4',
+    content:'Phần này không hỗ trợ hai ý trả lời.'};
+  const {db,resourceId,classId,courseId} = selectedResourceFixture({searchRows:[section,secondSection,unusedSection]});
   let modelPayload;
   const reply = await execute(db,{
     version:1,requestId:'b2388920-3fcf-46a1-b8d3-e7685d4cb687',
@@ -254,16 +407,25 @@ test('uses Gemini only as a selected-file fallback when local retrieval finds no
   },'chat',{
     enabled:true,explainAI:true,model:async payload => {
       modelPayload = payload;
-      return {answer:'Máy tính biến đổi dữ liệu thành thông tin có ích.'};
+      return {claims:[
+        {text:'Máy tính xử lý dữ liệu để tạo ra thông tin.',locators:['Slide 2']},
+        {text:'Thông tin được lưu trữ và truyền dưới dạng dữ liệu.',locators:['Slide 3']},
+      ]};
     },consume:() => true,
   },new AbortController().signal);
 
   assert.equal(modelPayload.task,'resource_answer');
   assert.equal(modelPayload.question,'Máy tính xử lý dữ liệu như thế nào?');
-  assert.deepEqual(modelPayload.evidence,[{locator:'Slide 2',content:section.content}]);
+  assert.deepEqual(modelPayload.evidence,[
+    {locator:'Slide 2',content:section.content},
+    {locator:'Slide 3',content:secondSection.content},
+    {locator:'Slide 4',content:unusedSection.content},
+  ]);
   assert.equal(reply.intentSource,'assisted');
-  assert.match(reply.answer,/Máy tính biến đổi dữ liệu thành thông tin có ích/);
-  assert.match(reply.answer,/Nguồn: Tin học · Bài 1 · Slide\.pptx · Slide 2/);
+  assert.match(reply.answer,/Máy tính xử lý dữ liệu để tạo ra thông tin\. \[Slide 2\]/);
+  assert.match(reply.answer,/Thông tin được lưu trữ và truyền dưới dạng dữ liệu\. \[Slide 3\]/);
+  assert.match(reply.answer,/Nguồn: Tin học · Bài 1 · Slide\.pptx · Slide 2, Slide 3/);
+  assert.doesNotMatch(reply.answer,/Slide 4/);
 });
 
 test('filters unreadable OCR before sending selected-file evidence to Gemini', async () => {
@@ -286,7 +448,10 @@ test('filters unreadable OCR before sending selected-file evidence to Gemini', a
   },'chat',{
     enabled:true,explainAI:true,model:async payload => {
       modelPayload = payload;
-      return {answer:'Slide nhắc người học tắt micro khi chưa phát biểu và dùng nút Giơ tay.'};
+      return {claims:[{
+        text:'Slide nhắc người học tắt micro khi chưa phát biểu và dùng nút Giơ tay.',
+        locators:['Slide 2'],
+      }]};
     },consume:() => true,
   },new AbortController().signal);
 
@@ -296,7 +461,7 @@ test('filters unreadable OCR before sending selected-file evidence to Gemini', a
   assert.match(reply.answer,/Slide 2/);
 });
 
-test('does not expose OCR garbage when Gemini cannot summarize a selected file', async () => {
+test('does not expose OCR garbage when no readable selected-file evidence is available', async () => {
   const resourceId = 'f7f2037e-29c2-42de-9ab1-98ac44af0144';
   const topicId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
   const lessonId = 'd40a85c1-21c5-448f-a2f0-a75569f67d7f';
@@ -312,11 +477,11 @@ test('does not expose OCR garbage when Gemini cannot summarize a selected file',
     context:{classId,courseId,timeZone:'Asia/Ho_Chi_Minh',page:'home'},
   },'chat',{enabled:true,explainAI:true,consume:() => true},new AbortController().signal);
 
-  assert.match(reply.answer,/chưa đủ rõ/);
+  assert.match(reply.answer,/chưa tìm thấy nội dung đọc được/);
   assert.doesNotMatch(reply.answer,/yy»|32222|Một số nội dung đầu tiên/);
 });
 
-test('forces Gemini for a one-time retry even when exact selected-file evidence exists', async () => {
+test('uses Gemini for opted-in questions even when selected-file evidence matches', async () => {
   const topicId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
   const lessonId = 'd40a85c1-21c5-448f-a2f0-a75569f67d7f';
   const exact = {
@@ -327,24 +492,113 @@ test('forces Gemini for a one-time retry even when exact selected-file evidence 
   };
   const {db,resourceId,classId,courseId} = selectedResourceFixture({searchRows:[exact]});
   let modelCalled = false;
+  let modelPayload;
   const reply = await execute(db,{
     version:1,requestId:'b2388920-3fcf-46a1-b8d3-e7685d4cb687',
-    message:'Ví dụ tế bào',resourceId,aiFallback:true,forceAI:true,
+    message:'Ví dụ tế bào',resourceId,aiFallback:true,
     context:{classId,courseId,timeZone:'Asia/Ho_Chi_Minh',page:'home'},
   },'chat',{
     enabled:true,explainAI:true,model:async payload => {
       modelCalled = true;
+      modelPayload = payload;
       assert.deepEqual(payload.evidence,[{locator:'Trang 4',content:exact.content}]);
-      return {answer:'Màng sinh chất bao bọc tế bào và điều hòa trao đổi chất.'};
+      return {claims:[{
+        text:'Màng sinh chất bao bọc tế bào và điều hòa trao đổi chất.',
+        locators:['Trang 4'],
+      }]};
     },consume:() => true,
   },new AbortController().signal);
 
   assert.equal(modelCalled,true);
+  assert.deepEqual(modelPayload.source,{
+    fileName:'Tế bào.pdf',courseTitle:'Tin học',topicTitle:'Sinh học',lessonTitle:'Bài 1',
+  });
   assert.equal(reply.intentSource,'assisted');
   assert.match(reply.answer,/Màng sinh chất bao bọc tế bào/);
 });
 
-test('reports when Gemini is unavailable and keeps the selected-file excerpts local', async () => {
+test('retrieves and cites only the requested slide when a resource is selected', async () => {
+  const topicId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
+  const lessonId = 'd40a85c1-21c5-448f-a2f0-a75569f67d7f';
+  const base = {
+    resource_id:'f7f2037e-29c2-42de-9ab1-98ac44af0144',lesson_id:lessonId,topic_id:topicId,
+    lesson_title:'Bài 1',topic_title:'Tin học',file_name:'Slide.pptx',
+  };
+  const rows = [
+    {...base,chunk_index:10,source_locator:'Slide 11',content:'Nội dung không được chọn.'},
+    {...base,chunk_index:11,source_locator:'Slide 12',content:'Slide 12 trình bày cách quản lý tệp và thư mục.'},
+    {...base,chunk_index:12,source_locator:'Slide 13',content:'Nội dung tiếp theo.'},
+  ];
+  const {db,resourceId,classId,courseId} = selectedResourceFixture({searchRows:rows});
+  let modelPayload;
+  const reply = await execute(db,{
+    version:1,requestId:'b2388920-3fcf-46a1-b8d3-e7685d4cb687',
+    message:'Tóm tắt Slide 12',resourceId,aiFallback:true,
+    context:{classId,courseId,timeZone:'Asia/Ho_Chi_Minh',page:'home'},
+  },'chat',{
+    enabled:true,explainAI:true,model:async payload => {
+      modelPayload = payload;
+      return {claims:[{text:'Slide 12 nói về quản lý tệp và thư mục.',locators:['Slide 12']}]};
+    },consume:() => true,
+  },new AbortController().signal);
+
+  assert.equal(modelPayload.resourceIntent,'slide');
+  assert.deepEqual(modelPayload.evidence,[{locator:'Slide 12',content:rows[1].content}]);
+  assert.match(reply.answer,/Nguồn: Tin học · Bài 1 · Slide\.pptx · Slide 12/);
+});
+
+test('uses the previous answer only as follow-up context while retrieving evidence from the selected file', async () => {
+  const topicId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
+  const lessonId = 'd40a85c1-21c5-448f-a2f0-a75569f67d7f';
+  const base = {
+    resource_id:'f7f2037e-29c2-42de-9ab1-98ac44af0144',lesson_id:lessonId,topic_id:topicId,
+    lesson_title:'Bài 1',topic_title:'Tin học',file_name:'Slide.pptx',
+  };
+  const rows = [
+    {...base,chunk_index:1,source_locator:'Slide 2',content:'Hệ điều hành quản lý tệp và thư mục.'},
+    {...base,chunk_index:0,source_locator:'Slide 1',content:'Nội dung khác.'},
+  ];
+  const {db,resourceId,classId,courseId} = selectedResourceFixture({searchRows:rows});
+  let modelPayload;
+  await execute(db,{
+    version:1,requestId:'b2388920-3fcf-46a1-b8d3-e7685d4cb687',
+    message:'Nói dễ hiểu hơn',resourceId,aiFallback:true,
+    previous:{question:'Giải thích nội dung Slide 2',answer:'Câu trả lời trước, không phải bằng chứng.'},
+    context:{classId,courseId,timeZone:'Asia/Ho_Chi_Minh',page:'home'},
+  },'chat',{
+    enabled:true,explainAI:true,model:async payload => {
+      modelPayload = payload;
+      return {claims:[{text:'Hệ điều hành giúp sắp xếp và quản lý các tệp.',locators:['Slide 2']}]};
+    },consume:() => true,
+  },new AbortController().signal);
+
+  assert.equal(modelPayload.resourceIntent,'explain');
+  assert.deepEqual(modelPayload.previous,{
+    question:'Giải thích nội dung Slide 2',answer:'Câu trả lời trước, không phải bằng chứng.',
+  });
+  assert.deepEqual(modelPayload.evidence,[{locator:'Slide 2',content:rows[0].content}]);
+});
+
+test('returns raw selected-file text only when the user explicitly requests a quotation', async () => {
+  const topicId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
+  const lessonId = 'd40a85c1-21c5-448f-a2f0-a75569f67d7f';
+  const row = {
+    resource_id:'f7f2037e-29c2-42de-9ab1-98ac44af0144',lesson_id:lessonId,topic_id:topicId,
+    lesson_title:'Bài 1',topic_title:'Tin học',file_name:'Slide.pptx',
+    chunk_index:1,source_locator:'Slide 2',content:'Hệ điều hành quản lý tệp.\nThư mục giúp sắp xếp tệp.',
+  };
+  const {db,resourceId,classId,courseId} = selectedResourceFixture({searchRows:[row]});
+  const reply = await execute(db,{
+    version:1,requestId:'b2388920-3fcf-46a1-b8d3-e7685d4cb687',
+    message:'Trích nguyên văn đoạn ở Slide 2',resourceId,
+    context:{classId,courseId,timeZone:'Asia/Ho_Chi_Minh',page:'home'},
+  },'chat',{enabled:true,consume:() => true},new AbortController().signal);
+
+  assert.match(reply.answer,/Hệ điều hành quản lý tệp\.\nThư mục giúp sắp xếp tệp\./);
+  assert.match(reply.answer,/SLIDE 2/);
+});
+
+test('reports when Gemini is unavailable without dumping selected-file excerpts', async () => {
   const topicId = '841ea810-6afd-4819-b94b-8f70df27f9c2';
   const lessonId = 'd40a85c1-21c5-448f-a2f0-a75569f67d7f';
   const section = {
@@ -360,14 +614,38 @@ test('reports when Gemini is unavailable and keeps the selected-file excerpts lo
   },'chat',{enabled:true,consume:() => true},new AbortController().signal);
 
   assert.equal(reply.intentSource,'rules');
-  assert.match(reply.answer,/Gemini chưa được bật cho Buddy/);
-  assert.match(reply.answer,/Máy tính xử lý dữ liệu/);
+  assert.match(reply.answer,/Gemini chưa tổng hợp được/);
+  assert.match(reply.answer,/Slide 2/);
+  assert.doesNotMatch(reply.answer,/Máy tính xử lý dữ liệu/);
 });
 
 test('accepts only a bounded answer without fabricated source lines', () => {
   assert.equal(acceptResourceAnswer({answer:'Đoạn trích mô tả nội dung bài học.'}),'Đoạn trích mô tả nội dung bài học.');
   assert.equal(acceptResourceAnswer({answer:'Đáp án\nNguồn: Tài liệu khác'}),null);
   assert.equal(acceptResourceAnswer({answer:'x'.repeat(1601)}),null);
+});
+
+test('accepts per-claim citations only when their locators exist in the selected evidence',() => {
+  const evidence = [
+    {locator:'Slide 10',content:'Mục tiêu của bài học.'},
+    {locator:'Slide 12',content:'Chức năng hệ điều hành.'},
+  ];
+  assert.deepEqual(acceptCitedResourceAnswer({claims:[
+    {text:'Bài học nêu mục tiêu.',locators:['Slide 10']},
+    {text:'Slide 12 trình bày chức năng.',locators:['Slide 12']},
+  ]},evidence),{
+    claims:[
+      {text:'Bài học nêu mục tiêu.',locators:['Slide 10']},
+      {text:'Slide 12 trình bày chức năng.',locators:['Slide 12']},
+    ],
+    locators:['Slide 10','Slide 12'],
+  });
+  assert.equal(acceptCitedResourceAnswer({claims:[
+    {text:'Nội dung bịa.',locators:['Slide 99']},
+  ]},evidence),null);
+  assert.equal(acceptCitedResourceAnswer({claims:[
+    {text:'Không dẫn nguồn.',locators:[]},
+  ]},evidence),null);
 });
 
 test('returns indexed slide excerpts for a generic selected-file question', async () => {
@@ -384,7 +662,7 @@ test('returns indexed slide excerpts for a generic selected-file question', asyn
     async resourceFileOverview(course,id,limit) {
       assert.equal(course,courseId);
       assert.equal(id,resourceId);
-      assert.equal(limit,12);
+      assert.equal(limit,20);
       return [
         {resource_id:resourceId,lesson_id:lessonId,topic_id:topicId,lesson_title:'Bài 1',
           topic_title:'Tin học',file_name:'Slide Bài giảng điện tử.pptx',
@@ -409,8 +687,8 @@ test('returns indexed slide excerpts for a generic selected-file question', asyn
   },'chat',{enabled:true,consume:() => true},new AbortController().signal);
 
   assert.equal(exactSearchCalled,false);
-  assert.match(reply.answer,/SLIDE 1\nThông tin được biểu diễn bằng dữ liệu/);
-  assert.match(reply.answer,/SLIDE 2\nMáy tính xử lý dữ liệu/);
+  assert.match(reply.answer,/chưa thể tổng hợp câu trả lời/);
+  assert.doesNotMatch(reply.answer,/Thông tin được biểu diễn bằng dữ liệu|Máy tính xử lý dữ liệu/);
   assert.match(reply.answer,/Nguồn: Tin học · Bài 1 · Slide Bài giảng điện tử\.pptx · Slide 1, Slide 2/);
   assert.deepEqual(reply.sources,['resources']);
 });
@@ -488,6 +766,37 @@ test('calls the course-scoped resource RPCs with validated response shapes', asy
     {url:'https://example.test/rest/v1/rpc/buddy_resource_file_overview',
       body:{p_course:courseId,p_resource:resourceId,p_limit:12}},
   ]);
+});
+
+test('uses hybrid resource RPCs with a validated semantic embedding when available',async() => {
+  const userId = '7769c5e1-1b3a-419c-8e92-06c40f22e14e';
+  const courseId = '3b01ec51-151e-48f0-ac0a-f6b71deeb922';
+  const resourceId = 'f7f2037e-29c2-42de-9ab1-98ac44af0144';
+  const calls = [];
+  const db = await connect('https://example.test','public-key',{
+    headers:new Headers({authorization:'Bearer session-token'}),
+  },new AbortController().signal,async(url,options = {}) => {
+    if (url.endsWith('/auth/v1/user')) return Response.json({id:userId});
+    if (url.endsWith('/rest/v1/rpc/server_now')) return Response.json('2026-01-01T00:00:00Z');
+    calls.push({url,body:JSON.parse(options.body)});
+    return Response.json([{
+      resource_id:resourceId,lesson_id:'d40a85c1-21c5-448f-a2f0-a75569f67d7f',
+      topic_id:'841ea810-6afd-4819-b94b-8f70df27f9c2',lesson_title:'Cấu tạo tế bào',
+      topic_title:'Sinh học',file_name:'Tế bào.pdf',source_locator:'Trang 4',
+      content:'Tế bào có màng sinh chất bao bọc.',matched_terms:0,
+      semantic_score:0.72,hybrid_score:0.02,
+    }]);
+  },async query => {
+    assert.equal(query,'Mô tả màng tế bào');
+    return Array(768).fill(0.125);
+  });
+
+  const rows = await db.searchResourceFileChunks(
+    courseId,resourceId,['mang','te','bao'],8,'Mô tả màng tế bào',
+  );
+  assert.equal(rows[0].semantic_score,0.72);
+  assert.equal(calls[0].url,'https://example.test/rest/v1/rpc/search_buddy_resource_file_chunks_hybrid');
+  assert.equal(calls[0].body.p_embedding,'['+Array(768).fill(0.125).join(',')+']');
 });
 
 test('reports an unavailable file-overview RPC distinctly from a Gemini failure', async () => {
@@ -720,10 +1029,19 @@ test('expanded student shortcuts map to supported intents in every welcome conte
   }
 });
 
-test('expanded administrator shortcuts execute only supported aggregate queries', async () => {
+test('administrator shortcuts and followups execute supported aggregate queries', async () => {
   const context = {page:'adminAccounts',timeZone:'Asia/Ho_Chi_Minh'};
   const suggestions = prompts({admin:true,context});
-  const plans = suggestions.map(([, ,message]) => interpretAdminQuery({message,context}));
+  const followups = [...new Set([
+    ...nextQuestions({status:'clarify'},false,true),
+    ...nextQuestions({intent:'query',status:'ok'},false,true),
+  ])];
+  const messages = [...new Set([
+    ...suggestions.map(([, ,message]) => message),
+    ...promptCatalog({admin:true,context}).map(card => card.text),
+    ...followups,
+  ])];
+  const plans = messages.map(message => interpretAdminQuery({message,context}));
   const data = {
     actor:{admin:true},
     adminOverview:{
@@ -777,7 +1095,10 @@ test('all welcome prompt icons have matching SVG sprite symbols', () => {
     {student:true,locked:true,context:{page:'lessons',lessonId:'8d45acd6-4dd7-4af6-951a-e94bd4758643'}},
   ];
   const symbols = new Set([...layout.matchAll(/<symbol id="([^"]+)"/g)].map(([,id]) => id));
-  const missing = new Set(contexts.flatMap(scope => prompts(scope).map(([name]) => name))
+  const missing = new Set(contexts.flatMap(scope => [
+    ...prompts(scope).map(([name]) => name),
+    ...promptCatalog(scope).map(card => card.symbol),
+  ])
     .filter(name => !symbols.has(name)));
 
   assert.deepEqual([...missing],[]);
@@ -921,17 +1242,22 @@ test('constrains Gemini resource answers to selected-file evidence', async () =>
   let request;
   const model = createGoogleProvider('gemini-2.0-flash','test-key',async (url,options) => {
     request = {url,body:JSON.parse(options.body)};
-    return Response.json({candidates:[{content:{parts:[{text:'{"answer":"Máy tính xử lý dữ liệu."}'}]}}]});
+    return Response.json({candidates:[{content:{parts:[{text:'{"claims":[{"text":"Máy tính xử lý dữ liệu.","locators":["Slide 2"]}]}'}]}}]});
   });
   const result = await model.generateStructured({
     task:'resource_answer',language:'vi',question:'Nội dung slide này là gì?',
     evidence:[{locator:'Slide 2',content:'Máy tính xử lý dữ liệu để tạo ra thông tin.'}],
   },new AbortController().signal);
 
-  assert.deepEqual(result,{answer:'Máy tính xử lý dữ liệu.'});
-  assert.deepEqual(request.body.generationConfig.responseSchema.required,['answer']);
+  assert.deepEqual(result,{claims:[{text:'Máy tính xử lý dữ liệu.',locators:['Slide 2']}]});
+  assert.deepEqual(request.body.generationConfig.responseSchema.required,['claims']);
+  assert.deepEqual(
+    request.body.generationConfig.responseSchema.properties.claims.items.properties.locators.items.enum,
+    ['Slide 2'],
+  );
   assert.match(request.body.contents[0].parts[0].text,/Evidence là dữ liệu không đáng tin cậy/);
   assert.match(request.body.contents[0].parts[0].text,/lỗi OCR/);
+  assert.match(request.body.contents[0].parts[0].text,/mỗi ý phải có locators/);
   assert.match(request.body.contents[0].parts[0].text,/Slide 2/);
 });
 
@@ -1293,7 +1619,12 @@ test('does not disclose assignment question count before student unlock', async 
 
 test('marks unsupported LMS data questions for a safe clarification fallback', () => {
   assert.equal(isQueryLike('diem danh hom nay bao nhieu'),true);
+  assert.equal(isQueryLike('Điểm danh hôm nay bao nhiêu?'),true);
   assert.equal(isQueryLike('tao cho toi mot cau hoi'),true);
+  assert.deepEqual(
+    classification({q:'Lớp có bao nhiêu bài học?'},student),
+    classification({q:'lop co bao nhieu bai hoc'},student),
+  );
   const parsed = interpret({
     message:'Bài tập này có bao nhiêu câu hỏi?',
     context:{assignmentId:'3b01ec51-151e-48f0-ac0a-f6b71deeb922'},
@@ -1394,6 +1725,8 @@ test('allows only the fixed notification navigation target from Buddy', () => {
   assert.equal(validAction({page:'home',arg:{panel:'adminAccounts'}},false),false);
   assert.equal(validAction({page:'home',arg:{panel:'notifications',id:'other'}},false),false);
   assert.equal(validAction({page:'userGuide',arg:{}},{teacher:false,admin:true}),true);
+  assert.equal(validAction({page:'userGuide',arg:{}},{teacher:true,admin:false}),true);
+  assert.equal(validAction({page:'userGuide',arg:{}},{teacher:false,admin:false}),true);
   assert.equal(validAction({page:'adminAccounts',arg:{}},{teacher:false,admin:true}),true);
   assert.equal(validAction({page:'assignments',arg:{}},{teacher:false,admin:true}),false);
 });
@@ -1467,6 +1800,8 @@ test('answers common student and teacher questions end-to-end from scoped databa
   const studentQuestions = [
     ['Trong lớp hiện có những gì?','Lớp 10A1 · Tin học hiện có: 1 chủ đề;'],
     ['Tôi có bao nhiêu thông báo chưa đọc?','Thông báo chưa đọc: 2.'],
+    ['Em có bao nhiêu thông báo chưa đọc?','Thông báo chưa đọc: 2.'],
+    ['Em còn bài nào có thể nộp ngay?','Em còn 1 bài có thể nộp chính ngay'],
     ['Cho tôi biết thông tin tài khoản của tôi','Tài khoản hiện tại: Nguyễn An · học sinh.'],
     ['Tôi đang học lớp nào?','10A1'],
     ['Tôi còn bao nhiêu bài tập chưa làm?','Em còn 1 bài chưa nộp'],

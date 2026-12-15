@@ -66,3 +66,18 @@ test('Google provider preserves upstream failure status for gateway policy', asy
     error => error.message === 'AI_UNAVAILABLE' && error.status === 429,
   );
 });
+
+test('Google 4 resource answers use low thinking to stay within the response budget', async () => {
+  let generationConfig;
+  const provider = createGoogleProvider('gemini-4-hydrogen','test-key',async (_url,options) => {
+    generationConfig = JSON.parse(options.body).generationConfig;
+    return Response.json({candidates:[{content:{parts:[{text:'{"claims":[{"text":"Tóm tắt.","locators":["Slide 1"]}]}'}]}}]});
+  });
+
+  await provider.generateStructured({
+    task:'resource_answer',language:'vi',question:'Tóm tắt nội dung.',
+    evidence:[{locator:'Slide 1',content:'Nội dung bài học.'}],
+  },new AbortController().signal);
+
+  assert.deepEqual(generationConfig.thinkingConfig,{thinkingLevel:'low'});
+});

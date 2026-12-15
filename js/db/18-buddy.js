@@ -7,7 +7,7 @@
   const preferenceKey = userId => `educmind.buddy.enabled.${userId}`;
   let enabledPreference = false, enabledPreferenceUserId = null, enabledPreferenceLoaded = false;
   let enabledPreferenceLoading = null, preferenceRequest = 0;
-  let widget, key, checking, permission, expiry, denied, placement, view, muted = false;
+  let widget, key, checking, permission, expiry, denied, placement, view;
   let runtimePolicyTimer = null, runtimePolicyChecking = null;
   const idle = () => Date.now() - sess.t > SESS_IDLE * 60000;
   function activeUserId() {
@@ -229,10 +229,6 @@
   }
   function setView(mode) {
     view = mode;
-    // Chặn Tab ra nền khi phóng to. Hộp thoại của LMS luôn được ưu tiên.
-    if (mode === 'expanded' && !DB.dialog && !host.hidden) {
-      if (!app.inert) {app.inert = true; muted = true;}
-    } else if (muted) {app.inert = false; muted = false;}
     placeLauncher();
   }
   function reset(preserveBuddySession = false) {
@@ -312,7 +308,7 @@
       const grant = await EducMindDB.buddyChat('access',{version:1,requestId,context:state.context},controller.signal);
       if (checking !== controller || controller.signal.aborted) return;
       if (grant?.requestId !== requestId || grant?.version !== 1 || !grant.enabled) throw new Error('ACCESS_DENIED');
-      const {mountBuddy} = await import('../buddy/widget.mjs?v=buddy-session-persistence-1');
+      const {mountBuddy} = await import('../buddy/widget.mjs?v=buddy-dynamic-prompts-1');
       if (checking !== controller || controller.signal.aborted || !allowed() || key !== scopeKey()) return;
       if (!document.getElementById('buddy-font')) {
         const font = document.createElement('link');

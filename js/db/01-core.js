@@ -29,7 +29,7 @@ const dbIsAdmin = () => !!DB.me && DB.me.role === 'ADMIN';
 const dbIsTeacher = () => !!DB.me && DB.me.role === 'TEACHER';
 const dbIsStudent = () => !!DB.me && DB.me.role === 'STUDENT';
 const DB_ADMIN_PAGES = new Set(['home', 'adminAccounts', 'adminNotifications', 'adminClasses', 'adminFeedback', 'adminLogs', 'adminAiGovernance', 'userGuide', 'settings']);
-const DB_ADMIN_ONLY_PAGES = new Set(['adminAccounts', 'adminNotifications', 'adminClasses', 'adminFeedback', 'adminLogs', 'adminAiGovernance', 'userGuide']);
+const DB_ADMIN_ONLY_PAGES = new Set(['adminAccounts', 'adminNotifications', 'adminClasses', 'adminFeedback', 'adminLogs', 'adminAiGovernance']);
 const dbClass = () => DB.classes.find((c) => c.id === DB.classId) || null;
 const dbIsAccountLocked = () => !!DB.me?.account_locked;
 const dbIsCurrentClassLocked = () => !!dbClass()?.admin_locked;
@@ -998,7 +998,7 @@ function dbDialogHtml() {
   if (!d) return '';
   return `<div class="ov db-dialog"><form class="dlg${d.wide ? ' db-dlg-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="db-dlg-t" data-act="dialogOk" novalidate>
     <h2 id="db-dlg-t" class="db-dlg-title">${d.title}</h2>${d.body || ''}${dbFormError()}
-    <div class="row db-dlg-actions"><button type="button" class="btn light" data-act="dialogClose">${h(d.cancelLabel || (d.onOk ? 'Hủy' : 'Đóng'))}</button>${d.onOk ? `<button type="submit" id="db-dlg-ok" class="btn ${d.danger ? 'danger' : ''}">${d.okLabel || 'Lưu'}</button>` : ''}</div>
+    <div class="row db-dlg-actions">${d.footerActions || ''}<button type="button" class="btn light" data-act="dialogClose">${h(d.cancelLabel || (d.onOk ? 'Hủy' : 'Đóng'))}</button>${d.onOk ? `<button type="submit" id="db-dlg-ok" class="btn ${d.danger ? 'danger' : ''}">${d.okLabel || 'Lưu'}</button>` : ''}</div>
   </form></div>`;
 }
 DB_ACT.dialogClose = () => dbCloseDialog();

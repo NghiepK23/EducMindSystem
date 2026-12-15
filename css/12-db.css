@@ -954,6 +954,15 @@
 .db-preview-media{width:100%;max-height:52vh;border-radius:12px;background:var(--fill)}
 .db-preview .muted{margin:0;text-align:center}
 .db-preview-code{width:100%;max-height:56vh;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:0;padding:12px;border-radius:12px;background:var(--fill);font:400 .78rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-align:left}
+.db-office-preview{width:100%;justify-items:stretch;text-align:left}
+.db-office-content{width:100%;max-height:58vh;overflow:auto;overscroll-behavior:contain}
+.db-office-section{padding:10px 0;border-bottom:1px solid var(--line)}
+.db-office-section h3{margin:0 0 8px;font-size:.95rem}
+.db-office-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.db-office-table-wrap{max-width:100%;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.db-office-table{border-collapse:collapse;min-width:100%;font-size:.875rem}
+.db-office-table td{border:1px solid var(--line);padding:6px;vertical-align:top;max-width:32ch;overflow-wrap:anywhere}
+.db-office-note{margin:8px 0 0}
 .db-link-card{display:flex;gap:12px;align-items:center;width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--fill);text-align:left}
 .db-link-card .muted{font-size:.78rem;word-break:break-all;text-align:left}
 .db-file-url{font-size:.74rem;opacity:.85;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1883,34 +1892,75 @@ form.db-assignment-game-form .db-assignment-submit-inline{background:linear-grad
 .db-assignment-play-toolbar .btn{flex:none}
 #app .layout>.side .nav:disabled{cursor:not-allowed;opacity:.38!important;filter:saturate(.55)}
 
-/* Khung sân khấu chính khi đang làm bài (editable="true") — Cuộn tự nhiên, không bao giờ cắt cụt đáp án */
+/* Đấu trường chiếm toàn màn hình; chỉ giữ toolbar và nội dung trò chơi. */
+#app:has(.db-millionaire-studio)>.db-account-controls,
+#app:has(.db-millionaire-studio) .top{
+  display:none!important;
+}
 #app .layout:has(.db-millionaire-studio){
-  height:auto!important;
-  min-height:calc(100dvh - 60px)!important;
-  overflow:visible!important;
+  grid-template-columns:minmax(0,1fr)!important;
+  grid-template-areas:"content"!important;
+  grid-template-rows:minmax(0,1fr)!important;
+  height:100dvh!important;
+  min-height:0!important;
+  margin-top:0!important;
+  padding:0!important;
+  gap:0!important;
+  overflow:hidden!important;
+}
+#app .layout:has(.db-millionaire-studio)>.side,
+#app .layout:has(.db-millionaire-studio)>.side-toggle,
+#app .layout:has(.db-millionaire-studio)>.side-role-badge{
+  display:none!important;
 }
 #app .layout:has(.db-millionaire-studio)>.main{
-  height:auto!important;
+  grid-area:content!important;
+  grid-column:1!important;
+  grid-row:1!important;
+  display:flex!important;
+  flex-direction:column;
+  height:100%!important;
   min-height:0!important;
-  padding-top:12px!important;
-  padding-bottom:24px!important;
-  overflow:visible!important;
+  padding:10px clamp(12px,2vw,24px)!important;
+  overflow:hidden!important;
 }
 #main:has(.db-millionaire-studio)>.view{
-  display:block!important;
-  overflow:visible!important;
+  display:flex!important;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0!important;
+  overflow:hidden!important;
+}
+#main:has(.db-millionaire-studio)>.view>.db-assignment-play-toolbar{
+  position:sticky;
+  top:0;
+  z-index:20;
+  flex:none;
+  max-width:none;
+  width:100%;
+  margin:0 0 10px;
 }
 .db-assignment-game-form:has(.db-millionaire-studio){
-  display:block!important;
-  max-width:1180px;
+  display:flex!important;
+  flex:1 1 0;
+  flex-direction:column;
+  min-height:0!important;
+  max-width:none;
   max-height:none!important;
   height:auto!important;
-  overflow:visible!important;
+  width:100%;
+  margin:0;
+  overflow-x:hidden!important;
+  overflow-y:auto!important;
+  overscroll-behavior:contain;
 }
 .db-assignment-game-form>.db-assignment-questions.db-millionaire-studio{
   position:relative;
   isolation:isolate;
-  display:block!important;
+  display:flex!important;
+  flex:1 0 auto!important;
+  flex-direction:column;
+  min-height:100%!important;
   height:auto!important;
   max-height:none!important;
   overflow:visible!important;
@@ -2485,6 +2535,7 @@ form.db-assignment-game-form .db-assignment-submit-inline{background:linear-grad
 /* Khung phản hồi kết quả câu hỏi & Nút hành động */
 .db-millionaire-actions{
   display:flex;
+  flex-wrap:wrap;
   align-items:center;
   justify-content:space-between;
   gap:12px;
@@ -2543,6 +2594,14 @@ form.db-assignment-game-form .db-assignment-submit-inline{
 .db-millionaire-studio .db-assignment-game-question>.db-millionaire-feedback{
   align-self:center;
   margin-inline:auto;
+  text-align:center;
+}
+.db-millionaire-studio .db-millionaire-actions>.db-millionaire-feedback{
+  flex:1 0 100%;
+  width:100%;
+  max-width:100%;
+  align-self:stretch;
+  margin:0;
   text-align:center;
 }
 .db-feedback-badge{
@@ -2718,54 +2777,87 @@ form.db-assignment-game-form .db-assignment-submit-inline{
 
 @media(min-width:921px){
   #main:has(.db-millionaire-studio)>.view{
-    display:block!important;
+    display:flex!important;
+    flex-direction:column;
     min-height:0!important;
-    overflow:visible!important;
+    overflow:hidden!important;
   }
   .db-assignment-game-form:has(.db-millionaire-studio){
-    display:block!important;
+    display:flex!important;
+    flex:1 1 0;
+    flex-direction:column;
     min-height:0!important;
+    max-height:none!important;
+    overflow-x:hidden!important;
+    overflow-y:hidden!important;
   }
   .db-assignment-game-form>.db-assignment-questions.db-millionaire-studio{
     display:flex!important;
-    flex:none!important;
+    flex:1 1 0!important;
     flex-direction:column;
     min-height:0!important;
-    overflow:visible!important;
+    height:100%!important;
+    max-height:100%!important;
+    overflow:hidden!important;
+  }
+  .db-millionaire-studio>.db-millionaire-stage-layout{
+    flex:1 1 0;
+    min-height:0;
   }
   .db-millionaire-studio .db-millionaire-hud{margin-bottom:8px!important}
   .db-millionaire-stage-layout{
-    flex:none;
-    min-height:auto;
-    align-items:center;
+    flex:1 1 0;
+    min-height:0;
+    align-items:stretch;
+    overflow:hidden;
   }
-  .db-millionaire-main-stage{min-height:0}
+  .db-millionaire-main-stage{
+    height:100%;
+    min-height:0;
+    overflow:hidden;
+    overscroll-behavior:contain;
+  }
   .db-assignment-game-form .db-millionaire-studio .db-assignment-game-questions{
     display:flex!important;
-    flex:0 0 auto!important;
+    flex:1 1 0!important;
     flex-direction:column;
     min-height:0!important;
-    overflow:visible!important;
+    overflow-x:hidden!important;
+    overflow-y:hidden!important;
+    justify-content:flex-start;
   }
   .db-assignment-game-form .db-millionaire-studio .db-assignment-game-question{
     display:flex!important;
-    flex:0 0 auto!important;
+    flex:1 1 0!important;
     flex-direction:column;
+    height:100%!important;
     min-height:0!important;
-    overflow:visible!important;
+    overflow:hidden!important;
   }
   .db-assignment-game-form .db-millionaire-studio .db-assignment-game-question:has(.db-matching-dnd){
-    flex:0 0 auto!important;
+    flex:1 1 0!important;
+  }
+  .db-assignment-game-form .db-millionaire-studio .db-assignment-game-question>.db-millionaire-question-frame{
+    flex:0 0 auto;
   }
   .db-assignment-game-form .db-millionaire-studio .db-assignment-game-question>.db-answers{
-    flex:1 1 auto!important;
+    flex:1 1 0!important;
+    min-height:0!important;
+    max-height:none!important;
+    overflow-x:hidden!important;
+    overflow-y:auto!important;
+    overscroll-behavior:contain;
     grid-auto-rows:minmax(64px,auto);
-    align-content:safe center;
+    align-content:start;
   }
   .db-millionaire-sidebar{
-    height:auto;
-    max-height:none;
-    align-self:center;
+    height:100%;
+    min-height:0;
+    max-height:100%;
+    align-self:stretch;
+    overflow-x:hidden;
+    overflow-y:auto;
+    overscroll-behavior:contain;
   }
 }
 

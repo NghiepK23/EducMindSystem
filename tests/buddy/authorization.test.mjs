@@ -49,6 +49,10 @@ test('accepts a valid file scope and rejects malformed resource identifiers', ()
   const fallback = parseInput({...input,aiFallback:true},student);
   assert.equal(fallback.aiFallback,true);
   assert.equal(parseInput({...input,aiFallback:true,forceAI:true},student).forceAI,true);
+  assert.deepEqual(parseInput({...input,previous:{question:'Giải thích slide 2',answer:'Đoạn trả lời trước.'}},student).previous,{
+    question:'Giải thích slide 2',answer:'Đoạn trả lời trước.',
+  });
+  assert.throws(() => parseInput({...input,previous:{question:'',answer:'x'.repeat(1601)}},student),{message:'INVALID_INPUT'});
   assert.throws(() => parseInput({
     version:1,requestId:input.requestId,message:input.message,
     aiFallback:true,context:input.context,

@@ -129,7 +129,8 @@ cập trên môi trường thử nghiệm. Quy trình ban đầu nên giữ kill
 supabase db lint
 supabase db push
 supabase functions deploy buddy-chat
-supabase secrets set BUDDY_ENABLED=false BUDDY_ALLOWED_ORIGINS=https://ten-mien-cua-ban
+supabase functions deploy buddy-resource-index
+supabase secrets set BUDDY_ENABLED=false BUDDY_RESOURCE_EMBEDDINGS_ENABLED=false BUDDY_ALLOWED_ORIGINS=https://ten-mien-cua-ban
 ```
 
 `BUDDY_ALLOWED_ORIGINS` phải là origin chính xác của website. Có thể đặt `BUDDY_CLASS_IDS` để giới
@@ -144,6 +145,22 @@ khi mở rộng allowlist.
 Rollback ngay bằng `BUDDY_ENABLED=false`; không xóa ngược bảng production, hãy giữ migration forward
 compatible và sửa bằng migration mới. Chưa thực hiện canary hoặc rollback rehearsal trên môi trường
 thật từ repository này.
+
+Tìm kiếm ngữ nghĩa dùng `gemini-embedding-001` (768 chiều) và pgvector; mặc định tắt. Sau khi được
+duyệt chính sách dữ liệu và bật Buddy trong canary, bật embedding riêng ở phía server:
+
+```bash
+supabase secrets set BUDDY_ENABLED=true BUDDY_RESOURCE_EMBEDDINGS_ENABLED=true GEMINI_API_KEY=<server-secret>
+```
+
+Khi hai cờ này bật và chính sách runtime Buddy cho phép, quá trình lập chỉ mục gửi các đoạn văn bản
+đã trích xuất sang Google để tạo embedding; truy vấn học liệu cũng gửi câu hỏi để tạo vector truy vấn.
+Chỉ vector và nội dung chunk hiện có được lưu ở Supabase; không gửi tệp gốc. Tắt
+`BUDDY_RESOURCE_EMBEDDINGS_ENABLED` sẽ quay về tìm kiếm từ khóa, còn Gemini tạo câu trả lời vẫn do các
+cờ `BUDDY_AI_*` điều khiển riêng. Migration hybrid đánh dấu các chỉ mục cũ cần lập lại; các tài liệu
+được xử lý dần khi giáo viên mở trang nội dung. Mỗi request embedding ghi log model, loại tác vụ,
+số lượng đầu vào, số token nếu Google trả về và thời gian xử lý, không ghi nội dung tài liệu/câu hỏi.
+Chi phí Gemini phụ thuộc khối lượng tài liệu và câu hỏi.
 
 Function ghi log dạng JSON với `requestId`, operation, mã trạng thái và thời gian xử lý; khi Gemini
 trả usage metadata, log thêm model/task và số token. Log không chứa nội dung chat, user ID, JWT hay
@@ -167,13 +184,16 @@ hỏi riêng theo nội dung của tệp đó. Kết quả được giới hạn
 vị trí trang/slide/sheet; nếu không có đoạn khớp, Buddy không tự chuyển sang tài liệu khác. Gemini
 mặc định tắt trong luồng này. Người dùng có thể bật công tắc một lần để Gemini hỗ trợ khi tìm kiếm
 nội bộ chưa đủ hoặc bật sau câu trả lời để hỏi lại ngay; công tắc tự tắt sau mỗi lần gửi. Khi cần,
-chỉ câu hỏi và một số đoạn trích đã lập chỉ mục từ đúng tệp được gửi đến Gemini, không gửi tệp gốc
-hay tài liệu khác. Nếu Gemini chưa được cấu hình hoặc không phản hồi, Buddy báo rõ và chỉ hiển thị
-các trích đoạn đọc được; đoạn OCR quá nhiễu bị loại, và nếu không còn đoạn đủ rõ Buddy sẽ báo thay vì
-đưa văn bản lỗi ra câu trả lời. Với câu hỏi tổng quát về nội dung, Buddy hiển thị một số trích đoạn
+câu hỏi và một số đoạn trích đã lập chỉ mục từ đúng tệp được gửi đến Gemini để tạo câu trả lời,
+không gửi tệp gốc hay tài liệu khác. Việc này tách biệt với embedding ngữ nghĩa được bật riêng ở trên.
+Nếu Gemini chưa được cấu hình, công tắc sẽ bị khóa và báo trạng thái; nếu Gemini không phản hồi hoặc
+trả câu trả lời không có trích dẫn hợp lệ, Buddy chỉ hiển thị các trích đoạn đọc được. Đoạn OCR quá
+nhiễu bị loại, và nếu không còn đoạn đủ rõ Buddy sẽ báo thay vì đưa văn bản lỗi ra câu trả lời.
+Với câu hỏi tổng quát về nội dung, Buddy hiển thị một số trích đoạn
 đầu đủ rõ của tài liệu đã lập chỉ mục. Áp dụng các migration
 `20261213223000_buddy_resource_ingestion.sql`, `20261214000200_buddy_resource_ingestion_queue.sql`,
-`20261214120000_buddy_resource_mentions.sql` và `20261214130000_buddy_resource_file_overview.sql`
+`20261214120000_buddy_resource_mentions.sql`, `20261214130000_buddy_resource_file_overview.sql` và
+`20261215110000_buddy_resource_hybrid_search.sql`
 trước khi triển khai frontend và Edge Function mới.
 Văn bản từ DOCX, XLS/XLSX/CSV, PPTX, PDF có lớp văn bản, HTML và các tệp văn bản/code phổ biến
 được trích xuất trong trình duyệt; PDF scan tối đa 20 trang và ảnh raster trong PPTX/DOCX tối đa 24
@@ -301,3 +321,4 @@ Supabase staging trước khi triển khai production.
   key có thể được gửi tới trình duyệt; RLS phải được cấu hình đúng trước khi triển khai.
 - Dữ liệu đang mở được cập nhật bằng Supabase Realtime; ứng dụng dùng polling làm phương án dự phòng
   khi Realtime không kết nối được.
+z

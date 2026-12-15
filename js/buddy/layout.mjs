@@ -74,10 +74,22 @@ export const layout = `
           <p id="history-status" role="status" hidden></p>
           <div id="history-list" role="list"></div>
         </aside>
+        <aside id="resource-viewer" class="resource-viewer" aria-label="Xem trước tài liệu" hidden>
+          <div class="resource-viewer-header">
+            <div class="resource-viewer-title">
+              <span>Xem trước tài liệu</span>
+              <strong id="resource-viewer-file"></strong>
+            </div>
+            <button type="button" class="resource-viewer-close" id="resource-viewer-close"
+              title="Đóng phần xem trước" aria-label="Đóng phần xem trước"><svg aria-hidden="true"><use href="#close"/></svg></button>
+          </div>
+          <div id="resource-viewer-status" class="resource-viewer-status" role="status" hidden></div>
+          <div id="resource-viewer-content" class="resource-viewer-content"></div>
+        </aside>
       </aside>
 
       <section class="chat" aria-label="Trò chuyện">
-        <header class="chat-tools">
+        <header class="chat-tools" data-drag-handle>
           <div class="chat-tools-leading">
             <div class="window-controls" aria-label="Điều khiển cửa sổ">
               <button type="button" class="window-control close" id="dismiss" title="Đóng Buddy" aria-label="Đóng Buddy"><svg aria-hidden="true"><use href="#close"/></svg></button>
@@ -94,18 +106,20 @@ export const layout = `
           <h2><span id="greeting"></span></h2>
           <p id="invitation"></p>
           <div class="prompts"></div>
+          <p id="prompt-status" role="status" aria-live="polite" hidden></p>
         </div>
         <div id="messages" role="log" aria-live="polite" aria-label="Tin nhắn" aria-relevant="additions" tabindex="0" hidden></div>
         <div id="followups" aria-label="Hỏi tiếp" hidden></div>
         <form id="composer">
           <div class="input-row">
             <svg class="input-icon" aria-hidden="true"><use href="#spark"/></svg>
-            <textarea id="question" rows="1" autocomplete="off" placeholder="Nhắn tin cho Buddy…" aria-label="Nhập câu hỏi cho Buddy" aria-describedby="counter" aria-haspopup="listbox" aria-controls="resource-picker" aria-expanded="false"></textarea>
+            <textarea id="question" rows="1" autocomplete="off" placeholder="Cứ thoải mái hỏi Buddy…" aria-label="Nhập câu hỏi cho Buddy" aria-describedby="counter" aria-haspopup="listbox" aria-controls="resource-picker" aria-expanded="false"></textarea>
             <div id="resource-picker" role="listbox" aria-label="Tài liệu đã được Buddy lập chỉ mục" hidden></div>
             <button id="send-button" aria-label="Gửi" title="Gửi" disabled><svg aria-hidden="true"><use href="#send"/></svg></button>
           </div>
           <div id="resource-selection" class="resource-selection" hidden>
             <svg aria-hidden="true"><use href="#book"/></svg><span id="resource-selection-name"></span>
+            <button type="button" id="resource-selection-preview" class="resource-selection-preview">Xem trước</button>
             <button type="button" id="resource-selection-remove" aria-label="Bỏ chọn tài liệu"><svg aria-hidden="true"><use href="#close"/></svg></button>
           </div>
           <div id="ai-fallback-row" class="ai-fallback" hidden>
@@ -123,7 +137,14 @@ export const layout = `
           </div>
         </form>
       </section>
-      <button type="button" id="resize-handle" class="resize-handle" title="Kéo để thay đổi kích thước" aria-label="Kéo để thay đổi kích thước cửa sổ"></button>
+      <button type="button" class="resize-handle" data-resize="n" title="Kéo cạnh trên để thay đổi kích thước" aria-label="Kéo cạnh trên để thay đổi kích thước cửa sổ"></button>
+      <button type="button" class="resize-handle" data-resize="ne" title="Kéo góc trên bên phải để thay đổi kích thước" aria-label="Kéo góc trên bên phải để thay đổi kích thước cửa sổ"></button>
+      <button type="button" class="resize-handle" data-resize="e" title="Kéo cạnh phải để thay đổi kích thước" aria-label="Kéo cạnh phải để thay đổi kích thước cửa sổ"></button>
+      <button type="button" class="resize-handle" data-resize="se" title="Kéo góc dưới bên phải để thay đổi kích thước" aria-label="Kéo góc dưới bên phải để thay đổi kích thước cửa sổ"></button>
+      <button type="button" class="resize-handle" data-resize="s" title="Kéo cạnh dưới để thay đổi kích thước" aria-label="Kéo cạnh dưới để thay đổi kích thước cửa sổ"></button>
+      <button type="button" class="resize-handle" data-resize="sw" title="Kéo góc dưới bên trái để thay đổi kích thước" aria-label="Kéo góc dưới bên trái để thay đổi kích thước cửa sổ"></button>
+      <button type="button" class="resize-handle" data-resize="w" title="Kéo cạnh trái để thay đổi kích thước" aria-label="Kéo cạnh trái để thay đổi kích thước cửa sổ"></button>
+      <button type="button" class="resize-handle" data-resize="nw" title="Kéo góc trên bên trái để thay đổi kích thước" aria-label="Kéo góc trên bên trái để thay đổi kích thước cửa sổ"></button>
     </section>
     <button type="button" id="launcher" aria-label="Mở EducMind Buddy" aria-controls="buddy" hidden>
       <img alt=""><span>Buddy</span>

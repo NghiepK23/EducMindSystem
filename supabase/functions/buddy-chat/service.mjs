@@ -1,13 +1,14 @@
 import {action, normalize, objectFields, only, uuid, validAction} from '../../../js/buddy/common.mjs';
 import {BuddyError, check, createLimiter, maxBytes, parseInput, requireAccess} from './contract.mjs';
-import {authorize, identify, loadData, recheckScope, resourceTerms, verifyTarget} from './data.mjs';
+import {authorize, identify, isLessonObjectiveQuestion, loadData, recheckScope, resourceTerms, verifyTarget} from './data.mjs';
+import {loadSuggestions} from './suggestions.mjs';
 import {interpret,interpretAdminQuery} from './language.mjs';
 import {assignmentButton, calendar, clarify, lessonButton} from './facts.mjs';
 import {resolveAssignment, resolveLesson, named, blocked} from './resolve.mjs';
 import {practice,progress,result,trend,unlock,work} from './student.mjs';
 import {learner,overview,review,submissionRate,support,waiting} from './teacher.mjs';
 import {approvedConcept, approvedSubject, explain, readableResourceText, retrieveLessonEvidence, retrieveResourceEvidence, studyPlan} from './learning.mjs';
-import {acceptClassification, acceptExplanation, acceptResourceAnswer, askModel, classification, explanation, isQueryLike} from './ai.mjs';
+import {acceptCitedResourceAnswer, acceptClassification, acceptExplanation, askModel, classification, explanation, isQueryLike} from './ai.mjs';
 import {query} from './query.mjs';
 import {createReadToolRegistry,resolveReadTool} from './tools.mjs';
 import {classifyResourceQuestion,explicitResourceGrade,requestedResourceLocator,selectResourceRows} from './resource-question.mjs';
@@ -59,14 +60,14 @@ const question = teacher => clarify(teacher ? 'Thầy/cô muốn xem tình hình
   'Em muốn xem bài chưa nộp, kết quả một bài hay tỷ lệ câu đúng 7 ngày qua?');
 
 function resourceSections(rows,maxSections = 6,maxLength = 700) {
-  const sections = [];
+  const sections = new Map();
   for (const row of rows.filter(row => readableResourceText(row.content))) {
     const locator = row.source_locator || `Phần ${row.chunk_index + 1}`;
-    const previous = sections.at(-1);
-    if (previous?.locator === locator) previous.content += `\n${row.content}`;
-    else sections.push({locator,content:row.content});
+    const previous = sections.get(locator);
+    if (previous) previous.content += `\n${row.content}`;
+    else sections.set(locator,{locator,content:row.content});
   }
-  return sections.slice(0,maxSections).map(section => {
+  return [...sections.values()].slice(0,maxSections).map(section => {
     const content = section.content.replace(/\s+/g,' ').trim();
     return {
       locator:section.locator,
@@ -107,22 +108,23 @@ function resourceAnswer(answer,rows,citation = null,selected = resourceSections(
   };
 }
 
-function resourceFallback(classification,rows,aiRequested,locator) {
-  const first = rows[0];
+function resourceFallback(classification,rows,aiRequested,locator,metadata = null,evidence = []) {
+  const first = metadata || rows[0];
   if (classification.intent === 'quote' && rows.length) return resourceQuote(rows);
   if (classification.intent === 'identify' && first) {
     const details = [];
     if (classification.wantsLesson) details.push(`bài “${first.lesson_title}” trong chủ đề “${first.topic_title}”`);
     if (classification.wantsGrade) {
-      const grade = explicitResourceGrade(rows);
+      const grade = explicitResourceGrade(evidence);
       details.push(grade ? `lớp ${grade}` : 'khối lớp chưa xác định được từ nội dung file');
     }
-    const locators = [...new Set(rows.map(row => row.source_locator).filter(Boolean))];
-    return resourceAnswer(
-      `Tài liệu “${first.file_name}” ${details.length ? `được gắn với ${details.join(' và ')}` : 'đã được tìm thấy'}.${aiRequested ? ' Gemini chưa tổng hợp thêm được câu trả lời lần này.' : ''}`,
-      rows,
-      `${first.topic_title} · ${first.lesson_title} · ${first.file_name}${locators.length ? ` · ${locators.join(', ')}` : ''}`,
-    );
+    if (classification.wantsSubject && first.course_title) details.push(`khóa học “${first.course_title}”`);
+    const locators = [...new Set(evidence.map(section => section.locator).filter(Boolean))];
+    const answer = `Tài liệu “${first.file_name}” ${details.length ? `được gắn với ${details.join(' và ')}` : 'đã được tìm thấy'}.${aiRequested ? ' Gemini chưa tổng hợp thêm được câu trả lời lần này.' : ''}`;
+    const citation = `${first.topic_title} · ${first.lesson_title} · ${first.file_name}${locators.length ? ` · ${locators.join(', ')}` : ''}`;
+    return rows.length
+      ? resourceAnswer(answer,rows,citation,evidence)
+      : {answer:`${answer}\nNguồn: ${citation}`,ref:{lessonId:first.lesson_id},sources:['resources']};
   }
   if (!rows.length) return {
     answer:locator
@@ -130,7 +132,7 @@ function resourceFallback(classification,rows,aiRequested,locator) {
       : 'Mình chưa tìm thấy nội dung đọc được phù hợp trong tài liệu đã chọn.',
     sources:['resources'],
   };
-  const locators = [...new Set(rows.map(row => row.source_locator).filter(Boolean))].slice(0,4);
+  const locators = [...new Set(evidence.map(section => section.locator).filter(Boolean))].slice(0,4);
   const where = locators.length ? ` tại ${locators.join(', ')}` : '';
   const citation = `${first.topic_title} · ${first.lesson_title} · ${first.file_name}${locators.length ? ` · ${locators.join(', ')}` : ''}`;
   return {
@@ -146,21 +148,31 @@ async function processChat(db,input,actor,options,signal,guard) {
   const model = payload => askModel(options,payload,signal,() => options.consume(`ai:${db.userId}`,5),{requestId:input.requestId});
   if (input.resourceId) {
     const resourceQuestion = classifyResourceQuestion(input.message);
+    console.info('Buddy resource question received',{
+      requestId:input.requestId,
+      aiFallbackRequested:input.aiFallback === true,
+      resourceIntent:resourceQuestion.intent,
+    });
     const terms = resourceTerms(`${input.message} ${input.previous?.question || ''}`);
     const locator = requestedResourceLocator(input.message,input.previous?.question);
     const overview = !terms.length || resourceQuestion.intent === 'identify' || resourceQuestion.intent === 'summary';
     const indexedRows = (overview
       ? await db.resourceFileOverview(actor.course.id,input.resourceId,20)
-      : await db.searchResourceFileChunks(actor.course.id,input.resourceId,terms,8));
-    let rows = selectResourceRows(indexedRows.filter(row => readableResourceText(row.content)),resourceQuestion,locator);
+      : await db.searchResourceFileChunks(actor.course.id,input.resourceId,terms,8,
+        `${input.message} ${input.previous?.question || ''}`.slice(0,2800)));
+    const metadata = indexedRows[0] ? {...indexedRows[0],course_title:actor.course.title} : null;
+    const rows = selectResourceRows(indexedRows.filter(row => readableResourceText(row.content)),resourceQuestion,locator);
+    const aiEvidence = resourceSections(rows,resourceQuestion.intent === 'summary' ? 8 : 5,500);
     let source = 'rules';
-    let out = resourceFallback(resourceQuestion,rows,!!input.aiFallback,locator);
+    let out = resourceFallback(resourceQuestion,rows,!!input.aiFallback,locator,metadata,aiEvidence);
     const needsAI = !!input.aiFallback && resourceQuestion.intent !== 'quote';
     if (needsAI) {
-      if (!rows.length && locator === null) rows = (await db.resourceFileOverview(actor.course.id,input.resourceId,20))
-        .filter(row => readableResourceText(row.content));
-      rows = selectResourceRows(rows,resourceQuestion,locator);
-      const aiEvidence = resourceSections(rows,resourceQuestion.intent === 'summary' ? 8 : 5,500);
+      const skipReason = !options.explainAI ? 'explain_ai_disabled'
+        : !options.model ? 'model_unavailable'
+          : !aiEvidence.length ? 'no_readable_evidence' : null;
+      if (skipReason) console.warn('Buddy Gemini resource answer skipped',{
+        requestId:input.requestId,reason:skipReason,
+      });
       let generated = false;
       if (aiEvidence.length && options.explainAI && options.model) {
         const first = rows[0];
@@ -176,20 +188,29 @@ async function processChat(db,input,actor,options,signal,guard) {
           }} : {}),
           source:{
             fileName:first.file_name,
+            courseTitle:actor.course.title,
             topicTitle:first.topic_title,
             lessonTitle:first.lesson_title,
           },
           evidence:aiEvidence,
         });
         await guard();
-        const answer = acceptResourceAnswer(suggestion);
+        const answer = acceptCitedResourceAnswer(suggestion,aiEvidence);
         if (answer) {
-          out = resourceAnswer(answer,rows,null,aiEvidence);
+          const citedEvidence = aiEvidence.filter(section => answer.locators.includes(section.locator));
+          const claims = answer.claims.map(claim =>
+            `${claim.text} [${claim.locators.join(', ')}]`).join('\n');
+          out = resourceAnswer(claims,rows,null,citedEvidence);
           generated = true;
           source = 'assisted';
+        } else if (suggestion) {
+          console.warn('Buddy Gemini resource answer rejected',{
+            requestId:input.requestId,
+            reason:'invalid_claims_or_citations',
+          });
         }
       }
-      if (!generated) out = resourceFallback(resourceQuestion,rows,true,locator);
+      if (!generated) out = resourceFallback(resourceQuestion,rows,true,locator,metadata,aiEvidence);
     }
     await guard();
     return response(input,db.now(),'explain',source,out,actor);
@@ -235,7 +256,7 @@ async function processChat(db,input,actor,options,signal,guard) {
     now = data.now;
     data.cal = calendar(input.context.timeZone,now);
     out = await tool.execute(db,data,parsed);
-    if (source === 'rules' && intent === 'explain' &&
+    if (source === 'rules' && intent === 'explain' && !isLessonObjectiveQuestion(parsed.q) &&
         !approvedConcept(approvedSubject(actor.course.title),out.ref?.concept)) {
       const evidence = retrieveResourceEvidence(data,parsed.q,out.ref?.lessonId)
         || retrieveLessonEvidence(data,parsed.q,out.ref?.lessonId);
@@ -306,8 +327,11 @@ export async function execute(db,body,operation,options,signal) {
       version:1,requestId:body.requestId,enabled:effective.enabled,intentAI:false,explainAI:false,
     };
   }
+  if (operation === 'suggestions')
+    check(only(body,['version','requestId','context']) && uuid(body.requestId) && body.version === 1);
   if (!effective.enabled && !probe) throw new BuddyError(503,'BUDDY_DISABLED');
-  const input = parseInput(probe ? {...body,message:'access'} : body,user,
+  const input = parseInput(probe || operation === 'suggestions'
+    ? {...body,message:probe ? 'access' : 'suggestions'} : body,user,
     operation === 'verify' ? 'verify' : operation === 'resources' ? 'resources' : false);
   if (!admin && options.classes?.length) requireAccess(options.classes.includes(input.context.classId));
   const actor = await authorize(db,user,input.context);
@@ -344,6 +368,10 @@ export async function execute(db,body,operation,options,signal) {
     verifyTarget(data,input.target);
     await guard(data);
     return {version:1,requestId:input.requestId,verified:true};
+  }
+  if (operation === 'suggestions') {
+    const suggestions = await loadSuggestions(db,actor,input,guard,signal);
+    return {version:1,requestId:input.requestId,suggestions};
   }
   return processChat(db,input,actor,effective,signal,guard);
 }
@@ -395,10 +423,10 @@ export function createHandler(config) {
         operation = 'options';
         return new Response(null,{status:204,headers});
       }
-      const op = new URL(req.url).pathname.match(/\/buddy-chat(?:\/(access|verify|resources))?\/?$/);
+      const op = new URL(req.url).pathname.match(/\/buddy-chat(?:\/(access|verify|resources|suggestions))?\/?$/);
       check(op && req.method === 'POST');
       operation = op[1] || 'chat';
-      timer = setTimeout(() => controller.abort(),operation === 'chat' ? 20000 : 12000);
+      timer = setTimeout(() => controller.abort(),operation === 'chat' ? 40000 : 12000);
       if (!options.enabled) throw new BuddyError(503,'BUDDY_DISABLED');
       const body = await readBody(req,signal);
       if (uuid(body?.requestId)) requestId = body.requestId;

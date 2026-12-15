@@ -1,10 +1,12 @@
-import {layout} from './layout.mjs?v=buddy-resource-gemini-1';
+import {layout} from './layout.mjs?v=buddy-drag-1';
 import {localReply, normalize, only, uuid, validAction} from './common.mjs?v=admin-guide-action-1';
 import {filterResourceSuggestions,removeResourceMention,resourceMentionAtCursor} from './resource-picker.mjs?v=buddy-resource-chip-1';
 import {artFor, artURL, createStage, moodFor} from './mood.mjs';
 import {historyContextKey,historyTurn,normalizeHistoryRows,titleFromQuestion} from './history.mjs?v=buddy-resource-1';
 import {clearBuddySession,readBuddySession,writeBuddySession} from './session-state.mjs?v=buddy-session-state-1';
-import {actionName, button, el, greetingCopy, icon, messages as errors, nextQuestions, parseResourceAnswer, personalizeTeacherText, prompts, sourceLine, tool, validate} from './view.mjs?v=buddy-assisted-resource-1';
+import {actionName, button, el, greetingCopy, icon, messages as errors, nextQuestions, parseResourceAnswer, personalizeTeacherText, promptCatalog, prompts, sourceLine, tool, validate} from './view.mjs?v=buddy-dynamic-prompts-1';
+import {resourcePreviewKind,resourcePreviewTarget} from './resource-preview.mjs?v=buddy-resource-preview-1';
+import {moveBuddyPanel,resizeBuddyPanel} from './window-resize.mjs?v=buddy-drag-1';
 
 // Một widget cho hai adapter. Đồng bộ lịch sử chỉ qua các RPC được bridge cấp.
 export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
@@ -12,12 +14,12 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   const shadow = host.shadowRoot || host.attachShadow({mode:'open'});
   const css = el('link');
   css.rel = 'stylesheet';
-  css.href = new URL('../../css/18-buddy.css?v=buddy-history-layout-1',import.meta.url).href;
+  css.href = new URL('../../css/18-buddy.css?v=buddy-dynamic-prompts-1',import.meta.url).href;
   shadow.innerHTML = layout; // Chỉ HTML tĩnh cục bộ.
   shadow.prepend(css);
   const $ = selector => shadow.querySelector(selector);
   const root = $('.experience'), panel = $('#buddy'), launcher = $('#launcher');
-  const resizeHandle = $('#resize-handle');
+  const resizeHandles = [...panel.querySelectorAll('.resize-handle')];
   const question = $('#question'), send = $('#send-button'), log = $('#messages'), follow = $('#followups');
   const resourcePicker = $('#resource-picker'), resourceSelection = $('#resource-selection');
   const aiFallbackToggle = $('#ai-fallback-toggle'), aiFallbackImage = $('#ai-fallback-image');
@@ -26,16 +28,24 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   const aiFallbackOn = new URL('../../assets/pictures/ON.jpg',import.meta.url).href;
   aiFallbackImage.src = aiFallbackOff;
   const wide = matchMedia('(min-width:901px) and (min-height:531px)');
+  const splitLayoutBreakpoint = 900;
   const celebrated = new Set();
   let scope, owner, screen, pending, retryTimer, blockedUntil = 0;
+  let promptController = null, promptSequence = 0, promptSignature = '';
   let selectedResource = null, resourceItems = [], resourceCacheKey = '', resourceListState = 'idle';
   let aiFallbackEnabled = false, lastResourceQuestion = null;
   let resourceListError = '', resourcePickerController = null, resourcePickerIndex = -1, mentionRange = null;
   let refs = [], epoch = 0, open = expanded, docked = !expanded;
+  let panelOffsetX = 0, panelOffsetY = 0;
   let conversation = null, historyItems = [], historyOwner = null, historyOpen = false, historyReadOnly = false, historyStatusText = '';
   let historyWrite = Promise.resolve();
   let sessionSaveTimer = null, restoredSessionIdentity = null;
+  let resourceViewerState = null, resourceViewerRequest = 0, resourceViewerObjectUrl = null, resourceViewerReturnFocus = null;
   root.style.visibility = 'hidden';
+  signal.addEventListener('abort',() => {
+    promptController?.abort();
+    promptSequence++;
+  },{once:true});
   css.addEventListener('load',() => {root.style.visibility = ''; if (scope) display();});
   css.addEventListener('error',() => {if (!signal.aborted) hide();});
   shadow.addEventListener('error',event => {
@@ -43,6 +53,11 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   },true);
   $('#launcher img').src = artURL('welcome');
   const stage = createStage($,signal,installPicker);
+  const splitLayoutObserver = new ResizeObserver(([entry]) => {
+    if (entry) panel.toggleAttribute('data-auto-split',entry.target.getBoundingClientRect().width >= splitLayoutBreakpoint);
+  });
+  splitLayoutObserver.observe(panel);
+  signal.addEventListener('abort',() => splitLayoutObserver.disconnect(),{once:true});
 
   function sessionIdentity(value = scope) {
     const context = value?.context || {};
@@ -85,6 +100,8 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       logScrollTop:log.scrollTop,
       panelWidth:panel.style.width,
       panelHeight:panel.style.height,
+      panelOffsetX,
+      panelOffsetY,
       unread:launcher.classList.contains('unread'),
       historyOpen,
       selectedResource:storedResource(activeResource),
@@ -122,6 +139,8 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       && state.selectionEnd <= state.draft.length && Number.isFinite(state.logScrollTop) && state.logScrollTop >= 0
       && typeof state.panelWidth === 'string' && /^(?:|\d+(?:\.\d+)?px)$/.test(state.panelWidth)
       && typeof state.panelHeight === 'string' && /^(?:|\d+(?:\.\d+)?px)$/.test(state.panelHeight)
+      && (state.panelOffsetX === undefined || (Number.isFinite(state.panelOffsetX) && Math.abs(state.panelOffsetX) <= 10000))
+      && (state.panelOffsetY === undefined || (Number.isFinite(state.panelOffsetY) && Math.abs(state.panelOffsetY) <= 10000))
       && typeof state.questionFocused === 'boolean' && typeof state.unread === 'boolean'
       && typeof state.historyOpen === 'boolean'
       && typeof state.aiFallbackEnabled === 'boolean' && Array.isArray(state.followups)
@@ -152,6 +171,9 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     historyReadOnly = false;
     panel.style.width = state.panelWidth;
     panel.style.height = state.panelHeight;
+    panelOffsetX = state.panelOffsetX || 0;
+    panelOffsetY = state.panelOffsetY || 0;
+    applyPanelOffset();
     unread(state.unread);
     if (conversation?.turns.length) {
       renderConversationTurns(conversation.turns);
@@ -186,31 +208,37 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     clearBuddySession();
   }
 
-  resizeHandle.addEventListener('pointerdown',event => {
-    if (event.button !== 0) return;
+  function applyPanelOffset() {
+    panel.style.translate = panelOffsetX || panelOffsetY ? `${panelOffsetX}px ${panelOffsetY}px` : '';
+  }
+  function resetPanelDimensions() {
+    panel.style.removeProperty('width');
+    panel.style.removeProperty('height');
+    panel.removeAttribute('data-auto-split');
+  }
+  const dragHandle = $('.chat-tools');
+  dragHandle.addEventListener('pointerdown',event => {
+    if (event.button !== 0 || !wide.matches
+        || event.target.closest?.('button,a,input,select,textarea,[role="button"],[contenteditable="true"]')) return;
     event.preventDefault();
     const rect = panel.getBoundingClientRect();
-    const style = getComputedStyle(panel);
     const start = {
-      x:event.clientX,
-      y:event.clientY,
-      width:rect.width,
-      height:rect.height,
-      minWidth:parseFloat(style.minWidth) || 360,
-      minHeight:parseFloat(style.minHeight) || 420,
-      maxWidth:parseFloat(style.maxWidth) || window.innerWidth - 44,
-      maxHeight:parseFloat(style.maxHeight) || window.innerHeight - 42,
+      x:event.clientX,y:event.clientY,left:rect.left,top:rect.top,width:rect.width,height:rect.height,
+      viewportWidth:window.innerWidth,viewportHeight:window.innerHeight,
+      offsetX:panelOffsetX,offsetY:panelOffsetY,
     };
-    resizeHandle.classList.add('resizing');
+    dragHandle.classList.add('dragging');
     const move = moveEvent => {
+      if (moveEvent.pointerId !== event.pointerId) return;
       moveEvent.preventDefault();
-      const width = Math.min(start.maxWidth,Math.max(start.minWidth,start.width + moveEvent.clientX - start.x));
-      const height = Math.min(start.maxHeight,Math.max(start.minHeight,start.height + moveEvent.clientY - start.y));
-      panel.style.width = `${width}px`;
-      panel.style.height = `${height}px`;
+      const moved = moveBuddyPanel(start,moveEvent.clientX - start.x,moveEvent.clientY - start.y);
+      panelOffsetX = moved.offsetX;
+      panelOffsetY = moved.offsetY;
+      applyPanelOffset();
     };
     const end = endEvent => {
-      resizeHandle.classList.remove('resizing');
+      if (endEvent.pointerId !== event.pointerId) return;
+      dragHandle.classList.remove('dragging');
       window.removeEventListener('pointermove',move);
       window.removeEventListener('pointerup',end);
       window.removeEventListener('pointercancel',end);
@@ -220,6 +248,49 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     window.addEventListener('pointerup',end);
     window.addEventListener('pointercancel',end);
   });
+  resizeHandles.forEach(resizeHandle => resizeHandle.addEventListener('pointerdown',event => {
+    if (event.button !== 0 || !wide.matches) return;
+    event.preventDefault();
+    const rect = panel.getBoundingClientRect();
+    const style = getComputedStyle(panel);
+    const direction = resizeHandle.dataset.resize;
+    const start = {
+      x:event.clientX,
+      y:event.clientY,
+      width:rect.width,
+      height:rect.height,
+      minWidth:parseFloat(style.minWidth) || 360,
+      minHeight:parseFloat(style.minHeight) || 420,
+      maxWidth:Math.min(parseFloat(style.maxWidth) || window.innerWidth - 44,
+        direction.includes('w') ? rect.right - 22 : window.innerWidth - 22 - rect.left),
+      maxHeight:Math.min(parseFloat(style.maxHeight) || window.innerHeight - 42,
+        direction.includes('n') ? rect.bottom - 21 : window.innerHeight - 21 - rect.top),
+      offsetX:panelOffsetX,
+      offsetY:panelOffsetY,
+      docked,
+    };
+    resizeHandle.classList.add('resizing');
+    const move = moveEvent => {
+      moveEvent.preventDefault();
+      const resized = resizeBuddyPanel(start,direction,
+        moveEvent.clientX - start.x,moveEvent.clientY - start.y);
+      panel.style.width = `${resized.width}px`;
+      panel.style.height = `${resized.height}px`;
+      panelOffsetX = resized.offsetX;
+      panelOffsetY = resized.offsetY;
+      applyPanelOffset();
+    };
+    const end = () => {
+      resizeHandle.classList.remove('resizing');
+      window.removeEventListener('pointermove',move);
+      window.removeEventListener('pointerup',end);
+      window.removeEventListener('pointercancel',end);
+      scheduleSessionSave();
+    };
+    window.addEventListener('pointermove',move,{passive:false});
+    window.addEventListener('pointerup',end);
+    window.addEventListener('pointercancel',end);
+  }));
 
   function controls() {
     const count = [...question.value.normalize('NFC').trim()].length;
@@ -228,7 +299,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     $('#counter').classList.toggle('over',count > 1500);
     question.disabled = historyReadOnly;
     question.title = historyReadOnly ? 'Mở đúng lớp và môn của hội thoại để tiếp tục.' : '';
-    question.placeholder = historyReadOnly ? 'Mở đúng lớp và môn để tiếp tục hội thoại này…' : 'Nhắn tin cho Buddy…';
+    question.placeholder = historyReadOnly ? 'Mở đúng lớp và môn để tiếp tục hội thoại này…' : 'Cứ thoải mái hỏi Buddy…';
     question.setAttribute('aria-invalid',String(count > 1500));
     question.readOnly = !!pending;
     question.style.height = 'auto';
@@ -250,18 +321,224 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     const header = headers[headers.length - 1];
     if (header) header.append(aiFallbackRow);
     else $('#composer').insertBefore(aiFallbackRow,$('.form-meta'));
-    aiFallbackToggle.disabled = !!pending;
-    aiFallbackToggle.setAttribute('aria-checked',String(aiFallbackEnabled));
-    aiFallbackToggle.setAttribute('aria-label',aiFallbackEnabled ? 'Tắt Gemini hỗ trợ' : 'Bật Gemini hỗ trợ');
-    aiFallbackImage.src = aiFallbackEnabled ? aiFallbackOn : aiFallbackOff;
-    aiFallbackDescription.textContent = retryContext && !selectedResource
-      ? 'Chỉ gửi trích đoạn tài liệu.'
-      : 'Chỉ gửi trích đoạn tệp đã chọn.';
+    const geminiAvailable = scope?.explainAI === true;
+    const checked = geminiAvailable && aiFallbackEnabled;
+    aiFallbackToggle.disabled = !!pending || !geminiAvailable;
+    aiFallbackToggle.setAttribute('aria-checked',String(checked));
+    aiFallbackToggle.setAttribute('aria-label',!geminiAvailable
+      ? 'Gemini chưa khả dụng' : checked ? 'Tắt Gemini hỗ trợ' : 'Bật Gemini hỗ trợ');
+    aiFallbackImage.src = checked ? aiFallbackOn : aiFallbackOff;
+    aiFallbackDescription.textContent = !geminiAvailable
+      ? 'Gemini hiện chưa khả dụng theo cấu hình hệ thống.'
+      : retryContext && !selectedResource
+        ? 'Chỉ gửi trích đoạn tài liệu.'
+        : 'Chỉ gửi trích đoạn tệp đã chọn.';
   }
   function renderResourceSelection() {
     resourceSelection.hidden = !selectedResource;
     $('#resource-selection-name').textContent = selectedResource
       ? `Đang hỏi theo: ${selectedResource.file_name}` : '';
+    $('#resource-selection-preview').hidden = !selectedResource;
+  }
+  function renderScenePanels() {
+    const viewerOpen = !!resourceViewerState;
+    const scene = $('.scene');
+    scene.dataset.historyOpen = String(historyOpen);
+    scene.dataset.viewerOpen = String(viewerOpen);
+    $('.scene-tools').hidden = historyOpen || viewerOpen;
+    $('.stage').hidden = historyOpen || viewerOpen;
+    $('#history-panel').hidden = !historyOpen;
+    $('#resource-viewer').hidden = !viewerOpen;
+  }
+  function setResourceViewerStatus(message,retry = null) {
+    const status = $('#resource-viewer-status');
+    status.replaceChildren(el('span','',message));
+    if (retry) status.append(button('Thử lại','resource-picker-retry',retry));
+    status.hidden = !message;
+  }
+  function closeResourcePreview(restoreFocus = true) {
+    resourceViewerRequest++;
+    if (resourceViewerObjectUrl) URL.revokeObjectURL(resourceViewerObjectUrl);
+    resourceViewerObjectUrl = null;
+    resourceViewerState = null;
+    $('#resource-viewer-content').replaceChildren();
+    $('#resource-viewer-file').textContent = '';
+    setResourceViewerStatus('');
+    renderScenePanels();
+    const focusTarget = resourceViewerReturnFocus;
+    resourceViewerReturnFocus = null;
+    if (restoreFocus && focusTarget?.isConnected && !focusTarget.disabled)
+      focusTarget.focus({preventScroll:true});
+  }
+  function sandboxedFrame(title,source) {
+    const frame = el('iframe','resource-viewer-frame');
+    frame.title = title;
+    frame.setAttribute('sandbox','');
+    frame.referrerPolicy = 'no-referrer';
+    frame.srcdoc = source;
+    return frame;
+  }
+  function safeDocumentMarkup(markup) {
+    const parsed = new DOMParser().parseFromString(String(markup || ''),'text/html');
+    const allowed = new Set(['P','H1','H2','H3','H4','H5','H6','STRONG','B','EM','I','U','S',
+      'UL','OL','LI','BLOCKQUOTE','BR','HR','TABLE','THEAD','TBODY','TFOOT','TR','TH','TD']);
+    const discarded = new Set(['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','FORM','SVG','MATH']);
+    const copy = node => {
+      if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent || '');
+      if (node.nodeType !== Node.ELEMENT_NODE || discarded.has(node.tagName)) return null;
+      if (!allowed.has(node.tagName)) {
+        const fragment = document.createDocumentFragment();
+        for (const child of node.childNodes) {
+          const safe = copy(child);
+          if (safe) fragment.append(safe);
+        }
+        return fragment;
+      }
+      const clean = document.createElement(node.tagName.toLowerCase());
+      for (const child of node.childNodes) {
+        const safe = copy(child);
+        if (safe) clean.append(safe);
+      }
+      return clean;
+    };
+    const body = document.createElement('div');
+    for (const child of parsed.body.childNodes) {
+      const safe = copy(child);
+      if (safe) body.append(safe);
+    }
+    return body.innerHTML;
+  }
+  function appendPreviewSections(sections,target) {
+    const content = $('#resource-viewer-content'), matches = [];
+    for (const section of sections || []) {
+      const item = el('section','resource-viewer-section');
+      item.dataset.previewLocator = String(section.locator || '');
+      const heading = el('h3','',section.locator || 'Nội dung');
+      const text = el('pre','resource-viewer-text',section.text || '');
+      item.append(heading,text);
+      if (target?.type === 'slide' && resourcePreviewTarget(section.locator)?.number === target.number) {
+        item.classList.add('is-target');
+        matches.push(item);
+      }
+      content.append(item);
+    }
+    if (!content.childElementCount) content.append(el('p','resource-viewer-empty','Tài liệu không có nội dung xem trước.'));
+    matches[0]?.scrollIntoView({block:'start'});
+  }
+  function appendWorkbookPreview(sheets,target) {
+    const content = $('#resource-viewer-content'), matches = [];
+    const visibleSheets = (sheets || []).slice(0,30);
+    for (const sheet of visibleSheets) {
+      const section = el('section','resource-viewer-sheet');
+      section.dataset.sheetName = String(sheet.name || '');
+      const heading = el('h3','',sheet.name || 'Trang tính');
+      const wrap = el('div','resource-viewer-table-wrap');
+      const table = el('table','resource-viewer-table'), body = el('tbody');
+      const rows = Array.isArray(sheet.rows) ? sheet.rows : [];
+      const maxColumns = Math.min(30,rows.reduce((maximum,row) => Math.max(maximum,Array.isArray(row) ? row.length : 0),0));
+      for (const row of rows.slice(0,200)) {
+        const tr = el('tr');
+        for (const value of (Array.isArray(row) ? row : []).slice(0,maxColumns))
+          tr.append(el('td','',String(value ?? '')));
+        body.append(tr);
+      }
+      table.append(body);
+      wrap.append(table);
+      section.append(heading,wrap);
+      if (rows.length > 200 || (Array.isArray(sheet.rows) && sheet.rows.some(row => row.length > 30)))
+        section.append(el('p','resource-viewer-note','Đang hiển thị tối đa 200 dòng và 30 cột của trang tính này.'));
+      if (target?.type === 'sheet' && String(sheet.name || '').toLocaleLowerCase('vi') === target.name.toLocaleLowerCase('vi')) {
+        section.classList.add('is-target');
+        matches.push(section);
+      }
+      content.append(section);
+    }
+    if ((sheets || []).length > visibleSheets.length)
+      content.append(el('p','resource-viewer-note','Đang hiển thị 30 trang tính đầu tiên.'));
+    if (!content.childElementCount) content.append(el('p','resource-viewer-empty','Không tìm thấy trang tính để xem trước.'));
+    matches[0]?.scrollIntoView({block:'start'});
+  }
+  async function openResourcePreview(resource,target = null,trigger = null) {
+    if (!resource || !uuid(resource.id) || !canInteract() || !scope?.context) return;
+    closeResourcePreview(false);
+    const request = ++resourceViewerRequest;
+    const current = () => request === resourceViewerRequest && !!resourceViewerState;
+    resourceViewerState = {resource:{id:resource.id,file_name:resource.file_name},target};
+    resourceViewerReturnFocus = trigger || shadow.activeElement;
+    renderScenePanels();
+    $('#resource-viewer-file').textContent = resource.file_name;
+    setResourceViewerStatus('Đang tải tệp an toàn từ kho tài liệu…');
+    try {
+      const info = await dbCall(EducMindDB.resourcePreviewFileInfo(resource.id));
+      if (!current()) return;
+      if (!info || info.id !== resource.id || info.kind !== 'FILE' || typeof info.storage_path !== 'string'
+          || !info.storage_path || typeof info.file_name !== 'string' || !info.file_name) {
+        throw new Error('Không tìm thấy tệp hoặc bạn không có quyền xem tệp này.');
+      }
+      const blob = await dbCall(EducMindDB.downloadResourceFile(info.storage_path));
+      if (!current()) return;
+      if (!(blob instanceof Blob) || !blob.size) throw new Error('Tệp tải về rỗng hoặc không đúng định dạng.');
+      if (blob.size > 50 * 1048576) throw new Error('Tệp vượt quá giới hạn 50 MB để xem trước.');
+      const file = new File([blob],info.file_name,{type:info.mime_type || blob.type || 'application/octet-stream'});
+      const kind = resourcePreviewKind(info.file_name,file.type);
+      if (kind === 'unsupported') throw new Error('Định dạng tệp này chưa có chế độ xem trước.');
+      const content = $('#resource-viewer-content');
+      content.replaceChildren();
+      setResourceViewerStatus(kind === 'slides' || kind === 'text' ? 'Đang chuẩn bị nội dung xem trước…' : '');
+      if (kind === 'pdf') {
+        resourceViewerObjectUrl = URL.createObjectURL(blob);
+        const frame = el('iframe','resource-viewer-frame pdf');
+        frame.title = `PDF: ${info.file_name}`;
+        frame.referrerPolicy = 'no-referrer';
+        frame.src = `${resourceViewerObjectUrl}#page=${target?.type === 'page' ? target.number : 1}`;
+        content.append(frame);
+      } else if (kind === 'image') {
+        resourceViewerObjectUrl = URL.createObjectURL(blob);
+        const image = el('img','resource-viewer-media');
+        image.alt = info.file_name;
+        image.src = resourceViewerObjectUrl;
+        content.append(image);
+      } else if (kind === 'video' || kind === 'audio') {
+        resourceViewerObjectUrl = URL.createObjectURL(blob);
+        const media = el(kind,'resource-viewer-media' + (kind === 'audio' ? ' audio' : ''));
+        media.controls = true;
+        media.preload = 'metadata';
+        if (kind === 'video') media.playsInline = true;
+        media.src = resourceViewerObjectUrl;
+        if (target?.type === 'time') media.addEventListener('loadedmetadata',() => {
+          if (Number.isFinite(media.duration)) media.currentTime = Math.min(target.seconds,media.duration);
+          else media.currentTime = target.seconds;
+        },{once:true});
+        content.append(media);
+      } else if (kind === 'html') {
+        const source = await file.text();
+        if (!current()) return;
+        content.append(sandboxedFrame(info.file_name,
+          `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'; img-src data: blob:; style-src 'unsafe-inline'; media-src data: blob:">${source}`));
+      } else {
+        const preview = await dbReadResourcePreview(file,message => {
+          if (current()) setResourceViewerStatus(message);
+        });
+        if (!current()) return;
+        if (preview.kind === 'spreadsheet') {
+          appendWorkbookPreview(preview.sheets,target);
+        } else if (preview.kind === 'document-html') {
+          const markup = safeDocumentMarkup(preview.html);
+          content.append(sandboxedFrame(info.file_name,
+            `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; connect-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>body{font:15px/1.6 system-ui,sans-serif;color:#20243a;margin:24px}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #ccd0dd;padding:6px;vertical-align:top}img{max-width:100%;height:auto}</style><main class="resource-viewer-document">${markup}</main>`));
+        } else {
+          appendPreviewSections(preview.sections,target);
+        }
+      }
+      if (!current()) return;
+      setResourceViewerStatus('');
+    } catch (error) {
+      if (!current()) return;
+      console.error('Không mở được bản xem trước tài liệu Buddy:',error);
+      setResourceViewerStatus(error?.message || 'Không thể tải bản xem trước tài liệu.',() => {
+        void openResourcePreview(resource,target,resourceViewerReturnFocus);
+      });
+    }
   }
   function closeResourcePicker() {
     resourcePicker.hidden = true;
@@ -409,6 +686,10 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     launcher.setAttribute('aria-label','Mở EducMind Buddy' + (value ? ', có phản hồi mới' : ''));
   }
   function display() {
+    if (!wide.matches && (panelOffsetX || panelOffsetY)) {
+      panelOffsetX = panelOffsetY = 0;
+      applyPanelOffset();
+    }
     panel.hidden = !open;
     launcher.hidden = open;
     root.classList.toggle('docked',docked && wide.matches);
@@ -418,8 +699,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     const mode = open ? docked && wide.matches ? 'compact' : 'expanded' : 'hidden';
     if (host.hasAttribute('data-in-lms')) {
       panel.setAttribute('role',mode === 'expanded' ? 'dialog' : 'region');
-      if (mode === 'expanded') panel.setAttribute('aria-modal','true');
-      else panel.removeAttribute('aria-modal');
+      panel.removeAttribute('aria-modal');
     }
     bridge.onView?.(mode);
     scheduleSessionSave();
@@ -432,14 +712,72 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   function resume(large = false) {
     if (!canInteract()) return;
     open = true;
-    if (large) docked = false;
+    if (large && docked) {
+      docked = false;
+      resetPanelDimensions();
+      panelOffsetX = panelOffsetY = 0;
+      applyPanelOffset();
+    }
     display();
+    if (!$('#welcome').hidden) void refreshSuggestions(true);
     (wide.matches ? question : panel).focus({preventScroll:true});
     log.scrollTop = log.scrollHeight;
   }
   function notice(text = '') {
     $('#notice').textContent = text;
     $('#notice').hidden = !text;
+  }
+  function renderPrompts(cards) {
+    $('.prompts').replaceChildren(...cards.map(([symbol,label,text]) => {
+      const prompt = button('','prompt',() => submit(text));
+      const tile = el('span','tile'), arrow = icon('arrow');
+      arrow.classList.add('arrow');
+      tile.append(icon(symbol));
+      prompt.append(tile,arrow,el('b','',label),el('small','',text));
+      return prompt;
+    }));
+  }
+  async function refreshSuggestions(force = false) {
+    if (!scope?.context || scope.demo || typeof bridge.call !== 'function') return;
+    const signature = JSON.stringify([scope.user,scope.teacher,scope.student,scope.admin,scope.context,scope.locked]);
+    if (promptController && promptSignature === signature) return;
+    if (!force && promptSignature === signature) return;
+    promptController?.abort();
+    const controller = new AbortController();
+    promptController = controller;
+    const sequence = ++promptSequence, requestId = crypto.randomUUID();
+    promptSignature = signature;
+    const status = $('#prompt-status');
+    status.textContent = 'Đang cập nhật gợi ý theo dữ liệu hiện tại…';
+    status.hidden = false;
+    try {
+      const response = await bridge.call('suggestions',{version:1,requestId,context:scope.context},controller.signal);
+      if (controller.signal.aborted || promptSequence !== sequence || !scope
+          || JSON.stringify([scope.user,scope.teacher,scope.student,scope.admin,scope.context,scope.locked]) !== signature) return;
+      const ids = response?.suggestions;
+      if (!only(response,['version','requestId','suggestions']) || response.version !== 1 || response.requestId !== requestId
+          || !Array.isArray(ids) || ids.length < 1 || ids.length > 8
+          || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) {
+        throw new Error('Dữ liệu gợi ý Buddy không đúng định dạng.');
+      }
+      const known = new Set(promptCatalog(scope).map(card => card.id));
+      if (ids.some(id => !known.has(id))) throw new Error('Gợi ý Buddy chưa có câu hỏi được hỗ trợ.');
+      const cards = prompts(scope,ids);
+      if (cards.length !== ids.length) throw new Error('Không thể ghép gợi ý với câu hỏi Buddy.');
+      renderPrompts(cards);
+      promptSignature = signature;
+      status.textContent = '';
+      status.hidden = true;
+    } catch (error) {
+      if (controller.signal.aborted || promptSequence !== sequence || !scope) return;
+      console.error('Không tải được gợi ý Buddy theo dữ liệu hiện tại:',error);
+      renderPrompts(prompts(scope));
+      if (promptController === controller) promptSignature = '';
+      status.textContent = 'Không tải được gợi ý mới; đang hiển thị các câu hỏi gợi ý cơ bản.';
+      status.hidden = false;
+    } finally {
+      if (promptController === controller) promptController = null;
+    }
   }
   function welcome() {
     const {context,teacher,student,admin,classLabel} = scope;
@@ -456,22 +794,13 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     else avatar.removeAttribute('src');
     const ai = [scope.intentAI && 'hiểu ý hỏi',scope.explainAI && 'giải thích bài'].filter(Boolean).join(' và ');
     $('#disclaimer').textContent = `${ai ? `AI có thể giúp ${ai}. ` : scope.demo ? 'Dữ liệu mẫu · ' : ''}Không nhập thông tin riêng tư.`;
-    $('.prompts').replaceChildren(...prompts(scope).map(([symbol,label,text]) => {
-      const prompt = button('','prompt',() => submit(text));
-      const tile = el('span','tile'), arrow = icon('arrow');
-      arrow.classList.add('arrow');
-      tile.append(icon(symbol));
-      prompt.append(tile,arrow,el('b','',label),el('small','',text));
-      return prompt;
-    }));
+    renderPrompts(prompts(scope));
+    $('#prompt-status').textContent = '';
+    $('#prompt-status').hidden = true;
   }
   function setHistoryOpen(value) {
     historyOpen = !!value;
-    const scene = $('.scene');
-    scene.dataset.historyOpen = String(historyOpen);
-    $('.scene-tools').hidden = historyOpen;
-    $('.stage').hidden = historyOpen;
-    $('#history-panel').hidden = !historyOpen;
+    renderScenePanels();
     $('#history-toggle').setAttribute('aria-expanded',String(historyOpen));
     $('#history-toggle').setAttribute('aria-pressed',String(historyOpen));
     if (historyOpen) void loadHistory();
@@ -594,7 +923,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (!Object.hasOwn(item,'synced')) item.synced = true;
     if (!Object.hasOwn(item,'pendingSaves')) item.pendingSaves = 0;
     historyReadOnly = item.context_key !== historyContextKey(scope);
-    question.placeholder = historyReadOnly ? 'Mở đúng lớp và môn để tiếp tục hội thoại này…' : 'Nhắn tin cho Buddy…';
+    question.placeholder = historyReadOnly ? 'Mở đúng lớp và môn để tiếp tục hội thoại này…' : 'Cứ thoải mái hỏi Buddy…';
     $('#welcome').hidden = true;
     log.hidden = false;
     follow.hidden = true;
@@ -683,6 +1012,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   }
   function reset(preserveSession = false) {
     if (!preserveSession) clearSessionState();
+    closeResourcePreview(false);
     epoch++;
     cancel();
     clearTimeout(retryTimer);
@@ -706,12 +1036,18 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   function hide(preserveSession = false) {
     if (preserveSession) saveSessionState();
     reset(preserveSession);
+    promptController?.abort();
+    promptController = null;
+    promptSequence++;
+    promptSignature = '';
     host.hidden = true;
     bridge.onView?.('hidden');
     owner = screen = scope = null;
     if (preserveSession) restoredSessionIdentity = null;
     open = false;
     docked = true;
+    panelOffsetX = panelOffsetY = 0;
+    applyPanelOffset();
     panel.hidden = true;
     $('#class-label').textContent = $('#greeting').textContent = $('.context').title = '';
     $('.prompts').replaceChildren();
@@ -738,14 +1074,17 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     }
     const update = !scope || owner !== who || screen !== where || scope.classLabel !== next.classLabel || scope.objectLabel !== next.objectLabel
       || scope.display !== next.display || scope.avatarUrl !== next.avatarUrl || scope.honorific !== next.honorific
-      || scope.honorificConfigured !== next.honorificConfigured || scope.honorificIsDefault !== next.honorificIsDefault;
+      || scope.honorificConfigured !== next.honorificConfigured || scope.honorificIsDefault !== next.honorificIsDefault
+      || scope.explainAI !== next.explainAI;
     scope = next; owner = who; screen = where;
+    if (!scope.explainAI) aiFallbackEnabled = false;
     root.dataset.theme = scope.dark ? 'dark' : 'light';
     host.hidden = false;
     if (update) {
       welcome();
       if (restoreSavedState) restoreSessionState();
       display();
+      if (!$('#welcome').hidden) void refreshSuggestions();
     }
     return true;
   }
@@ -767,12 +1106,19 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     line.append(avatar,body);
     return line;
   }
-  function citationCard(text) {
+  function citationCard(text,resource = null,target = null) {
     const source = el('div','reference'), marker = el('span','reference-icon');
     const copy = el('div','reference-copy');
     marker.append(icon('book'));
     copy.append(el('span','reference-label','Nguồn trích dẫn'),el('span','reference-detail',text));
     source.append(marker,copy);
+    if (resource) {
+      const preview = button(target ? 'Mở vị trí' : 'Xem tệp','reference-preview',() =>
+        void openResourcePreview(resource,target,preview));
+      preview.setAttribute('aria-label',target ? `Mở vị trí trích dẫn trong ${resource.file_name}`
+        : `Xem trước ${resource.file_name}`);
+      source.append(preview);
+    }
     return source;
   }
   function presentAnswer(body,text) {
@@ -819,7 +1165,8 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
         ? `${reply.intentSource === 'assisted' ? 'Gemini hỗ trợ · ' : ''}Tài liệu học tập · ${resource.citation}`
         : (reply.intentSource === 'assisted' ? 'AI hỗ trợ hiểu ý hỏi · ' : '')
           + sourceLine(reply,scope.context.timeZone);
-      body.append(citationCard(sourceText));
+      body.append(citationCard(sourceText,parsedResource && job.resource ? job.resource : null,
+        parsedResource ? resourcePreviewTarget(parsedResource.citation) : null));
     }
     for (const [text,title,cls] of [[reply.advice,'Gợi ý','note'],[reply.explanation,'Giải thích bằng AI','note ai']]) {
       if (!text) continue;
@@ -939,6 +1286,8 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       stage.set('guiding'); controls();
       follow.hidden = !follow.childElementCount;
       docked = true;
+      panelOffsetX = panelOffsetY = 0;
+      applyPanelOffset();
       if (!wide.matches) minimize(false);
       else display();
       bridge.go(target.page,{...target.arg});
@@ -949,7 +1298,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (pending || !open || historyReadOnly || !text || [...text].length > 1500 || !canInteract()) return;
     if (choice && (!scope.context || !log.isConnected)) return;
     const targetResource = resource || selectedResource;
-    const useAI = !!(targetResource && (aiFallbackEnabled || forceAI));
+    const useAI = !!(targetResource && scope.explainAI === true && (aiFallbackEnabled || forceAI));
     const previous = targetResource && priorQuestion && priorAnswer
       ? {question:[...priorQuestion].slice(0,1500).join(''),answer:[...priorAnswer].slice(0,1600).join('')}
       : null;
@@ -986,7 +1335,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     closeResourcePicker();
     renderResourceSelection();
     log.append(job.user);
-    start(job,23000);
+    start(job,43000);
     log.scrollTop = log.scrollHeight;
     if (local) {
       takePending();
@@ -1064,8 +1413,12 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (!pending && !send.disabled) submit(question.value);
   });
   $('#resource-selection-remove').addEventListener('click',removeSelectedResource);
+  $('#resource-selection-preview').addEventListener('click',event => {
+    if (selectedResource) void openResourcePreview(selectedResource,null,event.currentTarget);
+  });
+  $('#resource-viewer-close').addEventListener('click',() => closeResourcePreview());
   aiFallbackToggle.addEventListener('click',() => {
-    if (pending || !canInteract() || aiFallbackRow.hidden) return;
+    if (pending || !canInteract() || scope?.explainAI !== true || aiFallbackRow.hidden) return;
     aiFallbackEnabled = !aiFallbackEnabled;
     const retry = !question.value.trim() && !selectedResource && lastResourceQuestion;
     updateAiFallbackToggle();
@@ -1084,6 +1437,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   const startNewChat = () => {
     if (!canInteract()) return;
     reset();
+    void refreshSuggestions(true);
     if (wide.matches) question.focus();
   };
   $('#new-chat').addEventListener('click',startNewChat);
@@ -1098,11 +1452,24 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   });
   $('#dismiss').addEventListener('click',() => {reset(); minimize();});
   $('#minimize').addEventListener('click',() => minimize());
-  $('#dock').addEventListener('click',() => {docked = !docked; display();});
+  $('#dock').addEventListener('click',() => {
+    docked = !docked;
+    resetPanelDimensions();
+    panelOffsetX = panelOffsetY = 0;
+    applyPanelOffset();
+    display();
+  });
   launcher.addEventListener('click',() => resume());
   root.addEventListener('click',event => {if (event.target === root) minimize();});
   document.addEventListener('keydown',event => {
-    if (open && !host.hidden && !scope?.blocked && !event.isComposing && event.key === 'Escape') minimize();
+    if (!open || host.hidden || scope?.blocked || event.isComposing || event.key !== 'Escape') return;
+    if (resourceViewerState) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeResourcePreview();
+      return;
+    }
+    minimize();
   },{signal,capture:true});
   wide.addEventListener('change',display,{signal});
   window.addEventListener('offline',() => {
@@ -1111,7 +1478,10 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     else {stage.set('offline');controls();}
   },{signal});
   window.addEventListener('online',() => {
-    if (stage.current === 'offline') stage.set('welcome');
+    if (stage.current === 'offline') {
+      stage.set('welcome');
+      if (!$('#welcome').hidden) void refreshSuggestions(true);
+    }
     controls();
   },{signal});
   window.addEventListener('pagehide',() => hide(true),{signal});

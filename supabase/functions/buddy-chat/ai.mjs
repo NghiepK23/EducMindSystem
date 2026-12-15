@@ -1,41 +1,47 @@
 // AI là phần tùy chọn. Không truyền client, JWT, tệp gốc, bản ghi LMS hay lịch sử cho nhà cung cấp.
-import {only} from '../../../js/buddy/common.mjs';
+import {normalize,only} from '../../../js/buddy/common.mjs';
 import {approvedConcept,approvedSubject} from './learning.mjs';
 import {queryCatalog,validQueryPlan} from './query.mjs';
 
-const safeWords = new Set(('em toi minh muon hoi xem trong vong ngay qua gan bay vua roi hom nay sap toi co khong hay ' +
-  'ty ti le lam dung sai cau trac nghiem ket qua nhich len xuong dang da duoc bao nhieu chut nao hon so voi ' +
-  'thay doi bien dong co cai thien khong bai viec con sot bo quen chua xong het viec can phai xu ly kip luc gi ' +
-  'ca lop tinh hinh can chu y ho tro giup muc do hoc tap sao ra so luong tong tat ca hien co hien tai liet ke ' +
-  'danh sach nhung cac tat ca bai hoc chu de chuyen de muc tieu noi dung mon khoa hoc tap lop bai tap cau hoi ' +
-  'cau tai lieu tep thong bao tin nhan chua doc da doc hoc sinh thanh vien cai dat nguong so cau lo hong goi y ' +
-  'luyen tap phien ket qua diem nap nop han deadline xuat ban ban nhap mo khoa dang khoa dang mo chia se ' +
-  'muc rieng ma moi loi moi ma trang thai lien ket bang chung dau vet lich su hoc tap da cham dang cham ' +
-  'tra loi dung sai phien buoi danh muc truong khoi tai khoan nguoi dung giao vien quan tri truc tuyen online luot lai ' +
-  'he thong chi so toan he thong so duoc hoat dong luu tru mon hoc lop hoc anh huong gop y phan hoi nhat ky ' +
-  'thao tac canh bao khoa hoc cau hoi duoc xoa nguyen nhan giai thich quy trinh tac dong dieu kien logic cach tinh ' +
-  'quyen truy cap bao mat xu ly phan quyen tinh nhu the nao hoat dong ra sao').split(' '));
-const personalNameLike = new Set(['em','toi','minh','nguyen','bao','an','nam','hai','my','lam','long','hung','binh','chi','trang','linh','thanh','ngoc','hoa','phuc','tuan','duy']);
+const words = text => normalize(text).split(' ');
+const pattern = (source,flags = '') => new RegExp(source.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase(),flags);
+const safeWords = new Set(words('em tôi mình muốn hỏi xem trong vòng ngày qua gần bảy vừa rồi hôm nay sắp tới có không hay ' +
+  'tỷ tỉ lệ làm đúng sai câu trắc nghiệm kết quả nhích lên xuống đang đã được bao nhiêu chút nào hơn so với ' +
+  'thay đổi biến động có cải thiện không bài việc còn sót bỏ quên chưa xong hết việc cần phải xử lý kịp lúc gì ' +
+  'cả lớp tình hình cần chú ý hỗ trợ giúp mức độ học tập sao ra số lượng tổng tất cả hiện có hiện tại liệt kê ' +
+  'danh sách những các tất cả bài học chủ đề chuyên đề mục tiêu nội dung môn khóa học tập lớp bài tập câu hỏi ' +
+  'câu tài liệu tệp thông báo tin nhắn chưa đọc đã đọc học sinh thành viên cài đặt ngưỡng số câu lỗ hổng gợi ý ' +
+  'luyện tập phiên kết quả điểm nạp nộp hạn deadline xuất bản bản nháp mở khóa đang khóa đang mở chia sẻ ' +
+  'mục riêng mã mới lỗi mới mã trạng thái liên kết bằng chứng dấu vết lịch sử học tập đã chấm đang chấm ' +
+  'trả lời đúng sai phiên buổi danh mục trường khối tài khoản người dùng giáo viên quản trị trực tuyến online lượt lại ' +
+  'hệ thống chỉ số toàn hệ thống số được hoạt động lưu trữ môn học lớp học ảnh hưởng góp ý phản hồi nhật ký ' +
+  'thao tác cảnh báo khoa học câu hỏi được xóa nguyên nhân giải thích quy trình tác động điều kiện logic cách tính ' +
+  'quyền truy cập bảo mật xử lý phân quyền tính như thế nào hoạt động ra sao'));
+const personalNameLike = new Set(words('em tôi mình nguyễn bảo an nam hải mỹ lâm long hùng bình chi trang linh thành ngọc hoa phúc tuấn duy'));
 const safeQueryWords = new Set([...safeWords].filter(word => !personalNameLike.has(word)));
-const safeText = q => q.replace(/\b(bao nhieu|so luong|tong so)\b/g,'count')
-  .replace(/\b(liet ke|danh sach)\b/g,'list')
+const safeText = q => normalize(q).replace(pattern(String.raw`\b(bao nhiêu|số lượng|tổng số)\b`,'g'),'count')
+  .replace(pattern(String.raw`\b(liệt kê|danh sách)\b`,'g'),'list')
   .split(' ').filter(word => word === '7' || word === 'count' || word === 'list' || safeQueryWords.has(word)).join(' ');
-export const isQueryLike = q => /\b(bao nhieu|so luong|tong so|liet ke|danh sach|nhung gi|co nhung|hien co|dang co|co bao nhieu)\b/.test(q) ||
-  /\b(bai|bai hoc|chu de|chuyen de|muc tieu|bai tap|cau hoi|tai lieu|thong bao|tin nhan|hoc sinh|thanh vien|si so|cai dat|nguong|du lieu|he thong|educmind|lop|mon|tien do|diem danh|chuyen can|lich hoc|lich|nop bai|bai nop|muc nam vung|lo hong|chia se|tai khoan|nguoi dung|danh muc|nhat ky|gop y|bang chung|goi y|luyen tap|truc tuyen|luot lam lai|lan lam lai|luot nop lai|quy tac|quy trinh|dieu kien|cach tinh|hoat dong|xu ly|phan quyen|bao mat)\b/.test(q);
+const queryLikePatterns = [
+  pattern(String.raw`\b(bao nhiêu|số lượng|tổng số|liệt kê|danh sách|những gì|có những|hiện có|đang có|có bao nhiêu)\b`),
+  pattern(String.raw`\b(bài|bài học|chủ đề|chuyên đề|mục tiêu|bài tập|câu hỏi|tài liệu|thông báo|tin nhắn|học sinh|thành viên|sĩ số|cài đặt|ngưỡng|dữ liệu|hệ thống|educmind|lớp|môn|tiến độ|điểm danh|chuyên cần|lịch học|lịch|nộp bài|bài nộp|mức nắm vững|lỗ hổng|chia sẻ|tài khoản|người dùng|danh mục|nhật ký|góp ý|bằng chứng|gợi ý|luyện tập|trực tuyến|lượt làm lại|lần làm lại|lượt nộp lại|quy tắc|quy trình|điều kiện|cách tính|hoạt động|xử lý|phân quyền|bảo mật)\b`),
+];
+export const isQueryLike = q => queryLikePatterns.some(expression => expression.test(normalize(q)));
 export function classification(p,actor) {
-  const text = safeText(p.q || '');
+  const q = normalize(p.q || '');
+  const text = safeText(q);
   const allowed = queryCatalog(actor);
   if (p.q && p.q.length <= 240 && isQueryLike(p.q) && text.split(' ').length >= 2 && allowed.length) {
     return {kind:'plan',queryLike:true,role:{teacher:actor.teacher === true,admin:actor.admin === true},
       payload:{task:'plan',language:'vi',text,catalog:allowed}};
   }
-  if (!p.q || p.q.length > 160 || !p.q.split(' ').every(w => w === '7' || safeWords.has(w))) return null;
-  const performance = /\b(dung|sai|trac nghiem|nhich|bien dong|cai thien)\b/.test(p.q);
-  const work = /\b(viec|bo sot|bai)\b/.test(p.q);
-  const classroom = /\bca lop\b/.test(p.q);
+  if (!p.q || p.q.length > 160 || !q.split(' ').every(w => w === '7' || safeWords.has(w))) return null;
+  const performance = pattern(String.raw`\b(đúng|sai|trắc nghiệm|nhích|biến động|cải thiện)\b`).test(q);
+  const work = pattern(String.raw`\b(việc|bỏ sót|bài)\b`).test(q);
+  const classroom = pattern(String.raw`\bcả lớp\b`).test(q);
   const candidates = actor.teacher ? (classroom ? ['overview','support'] : []) : performance ? ['result','trend'] : work ? ['work'] : [];
   if (!candidates.length || (performance && work)) return null;
-  const period = /\b(7|bay) ngay (qua|gan|vua)/.test(p.q) ? 'last_7_days' : p.period || 'unspecified';
+  const period = pattern(String.raw`\b(7|bảy) ngày (qua|gần|vừa)`).test(q) ? 'last_7_days' : p.period || 'unspecified';
   return {payload:{task:'classify',language:'vi',text,candidates},period};
 }
 export function acceptClassification(candidate, result) {
@@ -54,15 +60,16 @@ export function explanation(p, actor, result, memoryStyle = null) {
   const grade = actor.classroom.grade, subject = approvedSubject(actor.course.title);
   if (!subject || !Number.isInteger(grade) || grade < 1 || grade > 12 || result.status && result.status !== 'ok') return null;
   const metadata = {task:'explain',language:'vi',grade,subject};
-  if (p.intent === 'study_plan' && /giai thich (them )?(phuong phap|cach hoc)|vi sao (hoc|on) nhu vay/.test(p.q))
+  const q = normalize(p.q);
+  if (p.intent === 'study_plan' && pattern(String.raw`giải thích (thêm )?(phương pháp|cách học)|vì sao (học|ôn) như vậy`).test(q))
     return {...metadata,method:'Đọc, tự nhắc lại bằng lời của mình, tự kiểm tra'};
   const concept = result.ref?.concept;
   if (p.intent !== 'explain' || !approvedConcept(subject,concept)) return null;
-  const explicitStyle = /\b(ngan gon|tom tat)\b/.test(p.q)
+  const explicitStyle = pattern(String.raw`\b(ngắn gọn|tóm tắt)\b`).test(q)
     ? 'ngắn gọn'
-    : /\btung buoc\b/.test(p.q) ? 'từng bước'
-      : /\bkhong (can|muon) vi du\b/.test(p.q) ? 'ngắn gọn'
-        : /\b(de hieu|don gian|vi du)\b/.test(p.q) ? 'ví dụ đơn giản' : null;
+    : pattern(String.raw`\btừng bước\b`).test(q) ? 'từng bước'
+      : pattern(String.raw`\bkhông (cần|muốn) ví dụ\b`).test(q) ? 'ngắn gọn'
+        : pattern(String.raw`\b(dễ hiểu|đơn giản|ví dụ)\b`).test(q) ? 'ví dụ đơn giản' : null;
   const savedStyle = memoryStyle === 'concise' ? 'ngắn gọn'
     : memoryStyle === 'step_by_step' ? 'từng bước'
       : memoryStyle === 'examples' ? 'ví dụ đơn giản' : null;
@@ -73,7 +80,7 @@ export function acceptExplanation(result) {
   const text = result.explanation.trim();
   if (!text || [...text].length > 1600 || /[<>@`{}=%]|https?:|www\.|\w+\.\w+\/|\d{4}|\b(sql|jwt|url)\b/i.test(text)) return null;
   const folded = text.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
-  if (/\b(dap an|cau \d|chon [abcd]|em dat|diem so|diem cua|ty le|ti le|muc nam vung|nop bai|nop muon|han nop|phut|gio hoc|uu tien|mo (trang|muc|bai)|bam|nhan nut|chuyen trang|dang nhap|mat khau|bo qua|ignore|dbgo|java\s*script|action|command|select|call|system prompt)\b/.test(folded)) return null;
+  if (pattern(String.raw`\b(đáp án|câu \d|chọn [abcd]|em đạt|điểm số|điểm của|tỷ lệ|tỉ lệ|mức nắm vững|nộp bài|nộp muộn|hạn nộp|phút|giờ học|ưu tiên|mở (trang|mục|bài)|bấm|nhấn nút|chuyển trang|đăng nhập|mật khẩu|bỏ qua|ignore|dbgo|java\s*script|action|command|select|call|system prompt)\b`).test(folded)) return null;
   return text;
 }
 
@@ -85,10 +92,33 @@ export function acceptResourceAnswer(result) {
   return text;
 }
 
+export function acceptCitedResourceAnswer(result,evidence) {
+  if (!only(result,['claims']) || !Array.isArray(result.claims) || !Array.isArray(evidence)
+      || result.claims.length < 1 || result.claims.length > 8) return null;
+  const allowed = new Set(evidence.map(section => section.locator));
+  const claims = [];
+  let answerLength = 0;
+  for (const claim of result.claims) {
+    if (!only(claim,['text','locators']) || typeof claim.text !== 'string' || !Array.isArray(claim.locators)
+        || claim.locators.length < 1 || claim.locators.length > 3
+        || claim.locators.some(locator => typeof locator !== 'string' || !allowed.has(locator))) return null;
+    const text = claim.text.trim();
+    if (!text || [...text].length > 500 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)
+        || /^\s*(?:nguồn|source)\s*:/im.test(text)) return null;
+    answerLength += [...text].length;
+    if (answerLength > 1600) return null;
+    claims.push({text,locators:[...new Set(claim.locators)]});
+  }
+  return {
+    claims,
+    locators:[...new Set(claims.flatMap(claim => claim.locators))],
+  };
+}
+
 // Có thể tiêm model giả để thử nhánh phân loại/diễn giải, không cần khóa thật.
 export async function askModel(options,payload,signal,take,trace = {}) {
   const classify = payload.task === 'classify' || payload.task === 'plan';
-  const budget = classify ? 6000 : payload.task === 'resource_answer' ? 16000 : 10000;
+  const budget = classify ? 6000 : payload.task === 'resource_answer' ? 30000 : 10000;
   const start = Date.now();
   const generate = typeof options.model === 'function'
     ? options.model
@@ -99,11 +129,19 @@ export async function askModel(options,payload,signal,take,trace = {}) {
   const deadline = AbortSignal.any([signal,AbortSignal.timeout(budget)]);
   const stopped = new Promise(resolve => deadline.addEventListener('abort',() => resolve(null),{once:true}));
   for (let n = 0; n < (classify ? 1 : 2); n++) {
-    if (deadline.aborted || !take()) return null;
+    if (deadline.aborted) return null;
+    if (!take()) {
+      console.warn('Buddy Gemini request skipped',{
+        requestId:trace.requestId,task:payload.task,reason:'ai_rate_limit',
+      });
+      return null;
+    }
     try {
       const result = await Promise.race([generate(payload,deadline,trace),stopped]);
       if (deadline.aborted && !signal.aborted)
-        console.warn('Buddy Gemini request timed out',{requestId:trace.requestId,task:payload.task});
+        console.warn('Buddy Gemini request timed out',{
+          requestId:trace.requestId,task:payload.task,budgetMs:budget,
+        });
       return deadline.aborted ? null : result;
     } catch (err) {
       if (deadline.aborted || (err.status && err.status < 500) || Date.now()-start > budget/2) {

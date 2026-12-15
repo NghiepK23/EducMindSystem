@@ -28,6 +28,7 @@ const published = (actor, filters) => actor.teacher ? filters : {...filters,stat
 const byOrder = (a,b) => a.display_order - b.display_order || Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id);
 const submissionIntents = ['work','result','trend','practice','unlock','study_plan','overview','support','learner','waiting','submission_rate'];
 const resourceStopWords = new Set('la gi la cua va voi trong tren duoi ve vi sao cho em minh thay co giai thich noi dung bai hoc slide slides nay file tep tai lieu trang nhung nao trinh bay'.split(' '));
+export const isLessonObjectiveQuestion = message => /\b(muc tieu|yeu cau can dat)\b/.test(normalize(message));
 export const resourceTerms = message => [...new Set(normalize(message).split(' ')
   .filter(term => (term.length > 1 || /^\d{1,3}$/.test(term)) && !resourceStopWords.has(term)))].slice(0,10);
 
@@ -55,7 +56,8 @@ async function readLessons(db, actor, intent, queryPlan, input) {
   for (const lesson of lessons) lesson.description = descriptions.find(l => l.id === lesson.id)?.description || '';
   if (labels) objectives.sort((a,b) => a.code.localeCompare(b.code));
   let resourceChunks = [];
-  if (intent === 'explain' && typeof db.searchResourceChunks === 'function') {
+  if (intent === 'explain' && !isLessonObjectiveQuestion(input.message)
+      && typeof db.searchResourceChunks === 'function') {
     const topicById = new Map(topics.map(topic => [topic.id,topic]));
     let lessonIds = lessons.filter(lesson => lesson.open && lesson.status === 'PUBLISHED'
       && topicById.get(lesson.topic_id)?.status === 'PUBLISHED').map(lesson => lesson.id);
@@ -63,7 +65,7 @@ async function readLessons(db, actor, intent, queryPlan, input) {
     if (selectedLesson) lessonIds = lessonIds.filter(id => id === selectedLesson);
     const terms = resourceTerms(input.message);
     if (lessonIds.length && terms.length)
-      resourceChunks = await db.searchResourceChunks(actor.course.id,lessonIds.slice(0,80),terms,8);
+      resourceChunks = await db.searchResourceChunks(actor.course.id,lessonIds.slice(0,80),terms,8,input.message);
   }
   return {topics, lessons, objectives, resourceChunks};
 }

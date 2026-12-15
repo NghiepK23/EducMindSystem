@@ -235,7 +235,7 @@ function dbLessonObjectives(lesson, objectives) {
 }
 /* ===== Xem trước tài liệu =====
    Nhận dạng nhóm tệp theo ĐUÔI TỆP trước (trình duyệt hay để trống MIME với .h, .cpp, .py…),
-   rồi mới tới MIME. Nhóm 'office' và 'other' không xem trước được trong trình duyệt → tải xuống. */
+   rồi mới tới MIME. Office OOXML được đọc cục bộ; định dạng Office cũ tiếp tục tải xuống. */
 const DB_FILE_KINDS = {
   image: 'png jpg jpeg gif webp avif bmp svg',
   pdf: 'pdf',
@@ -263,6 +263,104 @@ function dbYoutubeId(url) {
   const m = String(url || '').match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
   return m ? m[1] : '';
 }
+function dbOfficePreviewSupported(name) {
+  const ext = (String(name || '').split('.').pop() || '').toLowerCase();
+  return ['docx','pptx','xlsx','xlsm','xls'].includes(ext);
+}
+function dbOfficeHtmlText(markup) {
+  const parsed = new DOMParser().parseFromString(String(markup || ''),'text/html');
+  parsed.querySelectorAll('script,style,iframe,object,embed,svg,math').forEach(node => node.remove());
+  const blocks = [...parsed.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,blockquote,tr')]
+    .filter(node => !node.parentElement?.closest('li,tr'));
+  const lines = blocks.map(node => node.tagName === 'TR'
+    ? [...node.querySelectorAll('th,td')].map(cell => cell.textContent.trim()).filter(Boolean).join(' | ')
+    : node.textContent.trim()).filter(Boolean);
+  return (lines.length ? lines.join('\n') : parsed.body.textContent || '')
+    .replace(/\u00a0/g,' ').replace(/[ \t]+/g,' ').replace(/\n\s*\n\s*/g,'\n').trim();
+}
+function dbOfficePreviewContent(preview) {
+  const root = document.createElement('div');
+  root.className = 'db-office-content';
+  const addSection = (title,text) => {
+    const section = document.createElement('section');
+    section.className = 'db-office-section';
+    const heading = document.createElement('h3');
+    heading.textContent = title || 'Nội dung';
+    const body = document.createElement('pre');
+    body.className = 'db-office-text';
+    body.textContent = text || '';
+    section.append(heading,body);
+    root.append(section);
+  };
+  if (preview.kind === 'spreadsheet') {
+    const sheets = Array.isArray(preview.sheets) ? preview.sheets : [];
+    for (const sheet of sheets.slice(0,30)) {
+      const section = document.createElement('section');
+      section.className = 'db-office-section';
+      const heading = document.createElement('h3');
+      heading.textContent = sheet.name || 'Trang tính';
+      const wrap = document.createElement('div');
+      wrap.className = 'db-office-table-wrap';
+      const table = document.createElement('table');
+      table.className = 'db-office-table';
+      const rows = Array.isArray(sheet.rows) ? sheet.rows : [];
+      const maxColumns = Math.min(30,rows.reduce((maximum,row) =>
+        Math.max(maximum,Array.isArray(row) ? row.length : 0),0));
+      for (const row of rows.slice(0,200)) {
+        const tr = document.createElement('tr');
+        for (const value of (Array.isArray(row) ? row : []).slice(0,maxColumns)) {
+          const cell = document.createElement('td');
+          cell.textContent = String(value ?? '');
+          tr.append(cell);
+        }
+        table.append(tr);
+      }
+      wrap.append(table);
+      section.append(heading,wrap);
+      if (rows.length > 200 || rows.some(row => Array.isArray(row) && row.length > 30)) {
+        const note = document.createElement('p');
+        note.className = 'db-office-note muted';
+        note.textContent = 'Đang hiển thị tối đa 200 dòng và 30 cột của trang tính này.';
+        section.append(note);
+      }
+      root.append(section);
+    }
+    if (sheets.length > 30) {
+      const note = document.createElement('p');
+      note.className = 'db-office-note muted';
+      note.textContent = 'Đang hiển thị 30 trang tính đầu tiên.';
+      root.append(note);
+    }
+    if (!sheets.length) addSection('Xem trước','Không tìm thấy trang tính trong tệp.');
+    return root;
+  }
+  const sections = preview.kind === 'document-html'
+    ? [{locator:'Nội dung Word',text:dbOfficeHtmlText(preview.html)}]
+    : Array.isArray(preview.sections) ? preview.sections : [];
+  for (const section of sections) addSection(section.locator,section.text);
+  if (!sections.length) addSection('Xem trước','Tài liệu không có nội dung xem trước.');
+  return root;
+}
+async function dbPreviewFillOffice(url,name) {
+  const root = document.querySelector('.db-dialog [data-office-preview]');
+  const content = root?.querySelector('[data-office-content]');
+  if (!root || !content) return;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Không tải được tệp để xem trước (HTTP ${response.status}).`);
+    const blob = await response.blob();
+    if (!blob.size) throw new Error('Tệp tải về rỗng hoặc không đúng định dạng.');
+    const file = new File([blob],name,{type:blob.type || 'application/octet-stream'});
+    const preview = await dbReadResourcePreview(file,message => {
+      if (root.isConnected) content.textContent = message;
+    });
+    if (root.isConnected) content.replaceWith(dbOfficePreviewContent(preview));
+  } catch (error) {
+    if (!root.isConnected) return;
+    console.error('Không mở được bản xem trước Office:',error);
+    content.textContent = error?.message || 'Không thể đọc nội dung tệp này. Hãy tải xuống để mở bằng phần mềm máy tính.';
+  }
+}
 /* Thân hộp thoại xem trước cho tệp đã có URL (đã ký) hoặc không xem trước được. */
 function dbPreviewBody(kind, url, name, dlAct, path) {
   const dl = dbBtn('Tải xuống', dlAct, { path, name }, 'light mini');
@@ -272,7 +370,11 @@ function dbPreviewBody(kind, url, name, dlAct, path) {
   if (kind === 'video') return `<div class="db-preview"><video class="db-preview-media" controls src="${h(url)}"></video>${cap}<div class="row">${dbInfo('Nếu trình duyệt không phát được định dạng này, hãy tải xuống và mở bằng phần mềm máy tính.', 'Trợ giúp phát video')}${dl}</div></div>`;
   if (kind === 'audio') return `<div class="db-preview"><audio class="db-preview-media" controls src="${h(url)}"></audio>${cap}<div class="row">${dl}</div></div>`;
   if (kind === 'code') return `<div class="db-preview"><pre class="db-preview-code" id="db-preview-code">Đang tải nội dung tệp…</pre>${cap}<div class="row">${dl}</div></div>`;
-  return `<div class="db-preview"><div class="db-link-card">${ic('overview', 18)}<div><b>Không xem trước được tệp này</b></div></div><div class="row">${dbInfo('Định dạng Word / Excel / PowerPoint và một số tệp khác không xem trực tiếp được trong trình duyệt. Bấm “Tải xuống” rồi mở bằng phần mềm máy tính.', 'Trợ giúp xem trước tệp')}${dl}</div></div>`;
+  if (kind === 'office' && dbOfficePreviewSupported(name)) return `<div class="db-preview db-office-preview" data-office-preview>
+    <div class="db-office-content" data-office-content role="status">Đang tải nội dung tệp…</div>
+    <p class="muted">Tệp được đọc cục bộ trong trình duyệt; nội dung không được gửi lên dịch vụ xem trước bên ngoài.</p>
+  </div>`;
+  return `<div class="db-preview"><div class="db-link-card">${ic('overview', 18)}<div><b>Không xem trước được tệp này</b></div></div><div class="row">${dbInfo('Định dạng Office cũ hoặc chưa được hỗ trợ xem trong trình duyệt. Hỗ trợ DOCX, PPTX, XLSX, XLSM và XLS; bấm “Tải xuống” để mở định dạng khác bằng phần mềm máy tính.', 'Trợ giúp xem trước tệp')}${dl}</div></div>`;
 }
 function dbPreviewFillCode(url) {
   fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status)))).then((t) => {
@@ -880,16 +982,26 @@ DB_ACT.previewResource = async (el) => {
   const { data, error } = await EducMindDB.resourceFileUrl(d.path);
   if (error || !data) return toast('Không tạo được liên kết xem tệp: ' + (error ? dbErrText(error) : 'Máy chủ không trả về liên kết.'));
   const kind = dbFileKind(d.name, d.mime);
-  dbOpenDialog({ title: d.name, wide: true, body: dbPreviewBody(kind, data.signedUrl, d.name, 'downloadResource', d.path) });
+  const officePreview = kind === 'office' && dbOfficePreviewSupported(d.name);
+  dbOpenDialog({
+    title:d.name,wide:true,body:dbPreviewBody(kind,data.signedUrl,d.name,'downloadResource',d.path),
+    footerActions:officePreview ? dbBtn('Tải xuống','downloadResource',{path:d.path,name:d.name},'light mini') : '',
+  });
   if (kind === 'code') dbPreviewFillCode(data.signedUrl);
+  if (kind === 'office' && dbOfficePreviewSupported(d.name)) dbPreviewFillOffice(data.signedUrl,d.name);
 };
 DB_ACT.previewSubmission = async (el) => {
   const d = el.dataset;
   const { data, error } = await EducMindDB.submissionFileUrl(d.path);
   if (error || !data) return toast('Không tạo được liên kết xem tệp: ' + (error ? dbErrText(error) : 'Máy chủ không trả về liên kết.'));
   const kind = dbFileKind(d.name, '');
-  dbOpenDialog({ title: d.name, wide: true, body: dbPreviewBody(kind, data.signedUrl, d.name, 'downloadSubmission', d.path) });
+  const officePreview = kind === 'office' && dbOfficePreviewSupported(d.name);
+  dbOpenDialog({
+    title:d.name,wide:true,body:dbPreviewBody(kind,data.signedUrl,d.name,'downloadSubmission',d.path),
+    footerActions:officePreview ? dbBtn('Tải xuống','downloadSubmission',{path:d.path,name:d.name},'light mini') : '',
+  });
   if (kind === 'code') dbPreviewFillCode(data.signedUrl);
+  if (kind === 'office' && dbOfficePreviewSupported(d.name)) dbPreviewFillOffice(data.signedUrl,d.name);
 };
 DB_ACT.addResourceLink = (form) => dbRun(form, async (v) => {
   const raw = String(v.url || '').trim();

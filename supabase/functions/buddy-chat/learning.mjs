@@ -156,12 +156,15 @@ export function retrieveResourceEvidence(data,query,lessonId = null) {
     const lesson = lessons.get(item.lesson_id);
     const topic = topics.get(lesson.topic_id);
     const matched = Number(item.matched_terms) || 0;
+    const semantic = Number(item.semantic_score);
     return {
-      ...item,lesson,matched,coverage:matched/terms.length,
+      ...item,lesson,matched,semantic,coverage:matched/terms.length,
       citation:`${topic.title} · ${lesson.title} · ${item.file_name}${item.source_locator ? ` · ${item.source_locator}` : ''}`,
     };
-  }).filter(item => item.matched > 0 && item.coverage >= (terms.length === 1 ? 1 : 0.5))
-    .sort((a,b) => b.coverage-a.coverage || b.matched-a.matched ||
+  }).filter(item => (item.matched > 0 && item.coverage >= (terms.length === 1 ? 1 : 0.5))
+      || (Number.isFinite(item.semantic) && item.semantic >= 0.35))
+    .sort((a,b) => (Number(b.hybrid_score)||0)-(Number(a.hybrid_score)||0)
+      || b.coverage-a.coverage || b.matched-a.matched || b.semantic-a.semantic ||
       a.file_name.localeCompare(b.file_name) || a.resource_id.localeCompare(b.resource_id));
   const best = matches[0];
   return best ? {...best,excerpt:resourceExcerpt(best.content)} : null;
@@ -201,7 +204,8 @@ export function explain(d,p) {
   } else if (lesson && !term && again && lesson.description) {
     answer = brief(lesson.description.split('\n')[0],420);
   } else if (lesson && !term && objectives.length) {
-    answer = `Mục tiêu trong ${brief(lesson.title)}:\n${lines(objectives,nameOf)}`;
+    const topic = byId(d.topics,lesson.topic_id);
+    answer = `Chủ đề: ${brief(topic?.title)}\nBài học: ${brief(lesson.title)}\nMục tiêu của bài:\n${lines(objectives,nameOf)}`;
   } else if (lesson && !term && lesson.description) answer = brief(lesson.description,580);
   if (!answer && !term) return suggestions();
   return {answer:answer || 'Giải thích chung',ref,actions:actions.length ? actions : [action('userGuide')],sources};

@@ -1606,6 +1606,7 @@ function dbAssignmentStudentQuestions(d, submission, editable, presentation) {
   const answered = editable
     ? Object.keys(feedback).length
     : questions.filter((q) => !dbAssignmentAnswerBlank(answers[q.question_id] && answers[q.question_id].answer_content)).length;
+  const feedbackHtmlByQuestion = [];
   const items = questions.map((q, i) => {
     const saved = answers[q.question_id], answer = saved ? saved.answer_content : null, options = Array.isArray(q.options) ? q.options : [], name = 'db-asg-' + q.question_id;
     const result = feedback[i];
@@ -1675,6 +1676,7 @@ function dbAssignmentStudentQuestions(d, submission, editable, presentation) {
             </div>
           </div>`
         : '';
+    feedbackHtmlByQuestion[i] = feedbackHtml;
     const stateClasses = [
       hasAnswer ? 'answered' : '',
       isLockingThis ? 'answer-locking' : '',
@@ -1694,7 +1696,7 @@ function dbAssignmentStudentQuestions(d, submission, editable, presentation) {
         <div class="db-millionaire-question-media">${dbQuestionMediaMarkup(q.media)}</div>
       </div>
       <div class="db-answers">${response}</div>
-      ${feedbackHtml}${grade}
+      ${editable ? '' : feedbackHtml}${grade}
     </fieldset>`;
   }).join('');
   const progress = Math.round(answered / questions.length * 100);
@@ -1740,6 +1742,7 @@ function dbAssignmentStudentQuestions(d, submission, editable, presentation) {
     </div>
   </div>`;
   const nav = `<div class="db-millionaire-actions">
+    ${feedbackHtmlByQuestion[current] || ''}
     <span class="db-millionaire-keyhint" aria-hidden="true">${h(dbQuestionChoiceShortcutHint(questions[current]))}</span>
     ${isLockingCurrent
       ? `<button type="button" class="btn db-assignment-game-start db-btn-locking" disabled>⏳ Đang mở kết quả...</button>`

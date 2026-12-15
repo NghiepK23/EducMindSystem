@@ -2,6 +2,7 @@
 import {createHandler} from './service.mjs';
 import {connect} from './supabase.mjs';
 import {createGoogleProvider} from './providers/google.mjs';
+import {createGoogleEmbeddingProvider} from './providers/google-embeddings.mjs';
 
 const get = (key: string) => Deno.env.get(key) || '';
 const enabled = (key: string) => get(key) === 'true';
@@ -12,6 +13,11 @@ const classes = list('BUDDY_CLASS_IDS');
 const disabledTools = list('BUDDY_DISABLED_TOOLS');
 const ai = enabled('BUDDY_AI_ENABLED');
 const aiEnabledPerRequest = (key: string) => enabled('BUDDY_AI_ENABLED') && enabled(key);
+const embeddingEnabled = enabled('BUDDY_ENABLED') && enabled('BUDDY_RESOURCE_EMBEDDINGS_ENABLED');
+const embeddingProvider = embeddingEnabled
+  ? createGoogleEmbeddingProvider(get('GEMINI_API_KEY'),fetch) : null;
+if (embeddingEnabled && !embeddingProvider)
+  console.warn('Buddy semantic retrieval disabled',{reason:'missing_gemini_api_key'});
 const usageServiceKey = get('SUPABASE_SERVICE_ROLE_KEY');
 let usageConfigWarningLogged = false;
 const observe = async (event: Record<string, unknown>) => {
@@ -73,7 +79,11 @@ Deno.serve(createHandler({
   }),
   observe,
   allowOrigin: (origin: string) => origins.includes(origin),
-  authenticate: (req: Request, signal: AbortSignal) => connect(get('SUPABASE_URL'), get('SUPABASE_ANON_KEY'), req, signal),
+  authenticate: (req: Request, signal: AbortSignal) => connect(
+    get('SUPABASE_URL'),get('SUPABASE_ANON_KEY'),req,signal,fetch,
+    embeddingProvider ? async query =>
+      (await embeddingProvider([query],'RETRIEVAL_QUERY',signal))[0] : null,
+  ),
   model: ai ? createGoogleProvider(get('BUDDY_MODEL'),get('GEMINI_API_KEY'),fetch,observe) : null,
   intentAI: ai && enabled('BUDDY_AI_INTENT_ENABLED'),
   explainAI: ai && enabled('BUDDY_AI_EXPLAIN_ENABLED'),
