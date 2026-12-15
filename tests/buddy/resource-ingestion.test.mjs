@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import {webcrypto} from 'node:crypto';
 
 const readerSource = await readFile(new URL('../../js/46-file-readers.js',import.meta.url),'utf8');
 const readerContext = vm.createContext({});
@@ -9,6 +10,7 @@ vm.runInContext(`${readerSource}
 globalThis.testResourceChunks=resourceChunks;
 globalThis.testResourceIndexSupported=dbResourceIndexSupported;
 globalThis.testResourceIndexErrorCode=dbResourceIndexErrorCode;
+globalThis.testDbIndexResourceContent=dbIndexResourceContent;
 globalThis.testResourcePdfSections=resourcePdfSections;
 globalThis.testResourceOfficeImageTargets=resourceOfficeImageTargets;
 globalThis.testResourceOcrEmbeddedImages=resourceOcrEmbeddedImages;
@@ -43,6 +45,7 @@ test('rejects empty or oversized extracted text with explicit error codes',() =>
 test('supports existing document formats and local OCR/transcription formats',() => {
   assert.equal(readerContext.testResourceIndexSupported('slides.pptx'),true);
   assert.equal(readerContext.testResourceIndexSupported('worksheet.xlsx'),true);
+  assert.equal(readerContext.testResourceIndexSupported('worksheet.xlsm'),true);
   assert.equal(readerContext.testResourceIndexSupported('poster.jpg','image/jpeg'),true);
   assert.equal(readerContext.testResourceIndexSupported('lesson.html','text/html'),true);
   assert.equal(readerContext.testResourceIndexSupported('lecture.mp4','video/mp4'),true);
@@ -53,7 +56,40 @@ test('supports existing document formats and local OCR/transcription formats',()
 
 test('maps extraction failures to the bounded ingestion error vocabulary',() => {
   assert.equal(readerContext.testResourceIndexErrorCode({code:'CONTENT_LIMIT'}),'CONTENT_LIMIT');
+  assert.equal(readerContext.testResourceIndexErrorCode({raw:{code:'EMBEDDING_UNAVAILABLE'}}),'EMBEDDING_UNAVAILABLE');
   assert.equal(readerContext.testResourceIndexErrorCode(new Error('unexpected')),'EXTRACTION_FAILED');
+});
+
+test('creates embeddings through the authorized index function before marking chunks ready',async() => {
+  const content='Mô tả một khái niệm học tập có nghĩa rõ ràng.';
+  const bytes=new TextEncoder().encode(content);
+  const calls=[],progress=[];
+  readerContext.crypto=webcrypto;
+  readerContext.EducMindDB={
+    indexBuddyResourceChunks:async(resourceId,contentHash,chunks)=>{
+      calls.push({resourceId,contentHash,chunks});
+      return {data:chunks.length,error:null};
+    },
+  };
+  readerContext.dbCall=async promise=>{
+    const {data,error}=await promise;
+    if(error)throw Object.assign(new Error(error.message),{raw:error});
+    return data;
+  };
+  const file={
+    name:'lesson.txt',type:'text/plain',size:bytes.length,
+    text:async()=>content,arrayBuffer:async()=>bytes.buffer,
+  };
+
+  const count=await readerContext.testDbIndexResourceContent(
+    {id:'resource-1'},file,(message,percent)=>progress.push({message,percent}),
+  );
+  assert.equal(count,1);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].resourceId,'resource-1');
+  assert.match(calls[0].contentHash,/^[0-9a-f]{64}$/);
+  assert.equal(calls[0].chunks[0].content,content);
+  assert.ok(progress.some(item=>item.percent===86&&item.message.includes('embedding')));
 });
 
 test('OCRs textless PDF pages locally and preserves the page locator',async() => {

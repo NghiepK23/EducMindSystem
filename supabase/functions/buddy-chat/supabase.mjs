@@ -6,7 +6,7 @@ import {uuid} from '../../../js/buddy/common.mjs';
 const order = {class_members:'student_id',assignment_objectives:'assignment_id,objective_id',assignment_questions:'assignment_id,question_id',mastery:'student_id,objective_id'};
 const fail = (code = 'LMS_UNAVAILABLE') => { throw new BuddyError(503,code); };
 
-export async function connect(url,key,req,signal,request = fetch) {
+export async function connect(url,key,req,signal,request = fetch,embedQuery = null) {
   const authorization = req.headers.get('authorization');
   if (!authorization?.match(/^Bearer [^\s]+$/i)) throw new BuddyError(401,'SESSION_EXPIRED');
   if (!key || !url) fail();
@@ -34,10 +34,44 @@ export async function connect(url,key,req,signal,request = fetch) {
     if (value == null) fail();
     return value;
   };
-  const searchResourceChunks = (courseId,lessonIds,terms,limit = 8) =>
-    rpcJson('search_buddy_resource_chunks',{
+  const searchEmbedding = async queryText => {
+    if (typeof embedQuery !== 'function' || typeof queryText !== 'string' || !queryText.trim()) return null;
+    try {
+      const vector = await embedQuery(queryText);
+      if (!Array.isArray(vector) || vector.length !== 768
+          || vector.some(value => typeof value !== 'number' || !Number.isFinite(value))) fail();
+      return `[${vector.join(',')}]`;
+    } catch (error) {
+      console.warn('Buddy semantic search fell back to keyword retrieval',{
+        code:error?.code || error?.message || 'EMBEDDING_FAILED',
+      });
+      return null;
+    }
+  };
+  const validResourceSearchRows = (rows,limit,hybrid) => {
+    if (!Array.isArray(rows) || rows.length > limit || rows.some(row =>
+      typeof row.resource_id !== 'string' || typeof row.lesson_id !== 'string'
+      || typeof row.lesson_title !== 'string' || typeof row.topic_title !== 'string'
+      || typeof row.file_name !== 'string' || typeof row.content !== 'string'
+      || typeof row.source_locator !== 'string' || !Number.isSafeInteger(row.matched_terms)
+      || (hybrid && (typeof row.hybrid_score !== 'number' || !Number.isFinite(row.hybrid_score)
+        || (row.semantic_score !== null && (typeof row.semantic_score !== 'number'
+          || !Number.isFinite(row.semantic_score))))))) fail();
+    return rows;
+  };
+  const searchResourceChunks = async (courseId,lessonIds,terms,limit = 8,queryText = '') => {
+    const embedding = await searchEmbedding(queryText);
+    if (embedding) {
+      const rows = await rpcJson('search_buddy_resource_chunks_hybrid',{
+        p_course:courseId,p_lesson_ids:lessonIds,p_terms:terms,p_embedding:embedding,p_limit:limit,
+      },'RESOURCE_INDEX_UNAVAILABLE');
+      return validResourceSearchRows(rows,limit,true);
+    }
+    const rows = await rpcJson('search_buddy_resource_chunks',{
       p_course:courseId,p_lesson_ids:lessonIds,p_terms:terms,p_limit:limit,
     });
+    return validResourceSearchRows(rows,limit,false);
+  };
   const listBuddyResources = async courseId => {
     const rows = await rpcJson('list_buddy_resources',{p_course:courseId});
     if (!Array.isArray(rows) || rows.some(row =>
@@ -46,7 +80,16 @@ export async function connect(url,key,req,signal,request = fetch) {
       || !Number.isSafeInteger(Number(row.chunk_count)) || Number(row.chunk_count) < 1)) fail();
     return rows.map(row => ({...row,chunk_count:Number(row.chunk_count)}));
   };
-  const searchResourceFileChunks = async (courseId,resourceId,terms,limit = 8) => {
+  const searchResourceFileChunks = async (courseId,resourceId,terms,limit = 8,queryText = '') => {
+    const embedding = await searchEmbedding(queryText);
+    if (embedding) {
+      const rows = await rpcJson('search_buddy_resource_file_chunks_hybrid',{
+        p_course:courseId,p_resource:resourceId,p_terms:terms,p_embedding:embedding,p_limit:limit,
+      },'RESOURCE_INDEX_UNAVAILABLE');
+      if (!Array.isArray(rows) || rows.length > limit || rows.some(row =>
+        typeof row.topic_id !== 'string')) fail();
+      return validResourceSearchRows(rows,limit,true);
+    }
     const rows = await rpcJson('search_buddy_resource_file_chunks',{
       p_course:courseId,p_resource:resourceId,p_terms:terms,p_limit:limit,
     });
@@ -153,6 +196,7 @@ export async function connect(url,key,req,signal,request = fetch) {
     if (!Array.isArray(rows) || rows.length > 5) fail();
     return {total,unread,rows};
   }
+  const unreadNotificationCount = () => count('notifications',{user_id:user.id,is_read:false});
   async function assignmentQuestionCount(assignmentId,teacher) {
     if (teacher) return (await select('assignment_questions','question_id',{assignment_id:assignmentId})).length;
     const unlocked = await (await rpc('student_assignment_unlocked',{p_assignment:assignmentId})).json();
@@ -227,7 +271,7 @@ export async function connect(url,key,req,signal,request = fetch) {
     return value;
   }
   return {userId:user.id,select,now:() => serverTime + Math.floor(performance.now()-start),
-    count,notifications,assignmentQuestionCount,assignmentQuestions,
+    count,notifications,unreadNotificationCount,assignmentQuestionCount,assignmentQuestions,
     adminOverview:() => rpcJson('admin_overview',{}),adminClasses,adminOnlineCount,schoolCatalog,
     practicePlanSummaries,practiceContentAlertCount,memoryContext,runtimePolicy,searchResourceChunks,
     listBuddyResources,searchResourceFileChunks,resourceFileOverview,

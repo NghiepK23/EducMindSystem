@@ -4,22 +4,22 @@ import {askModel} from '../../supabase/functions/buddy-chat/ai.mjs';
 import {createGoogleProvider} from '../../supabase/functions/buddy-chat/providers/google.mjs';
 
 test('Google provider requires a server-side key and valid model name', () => {
-  assert.equal(createGoogleProvider('gemini-2.5-flash',''),null);
+  assert.equal(createGoogleProvider('gemini-4-hydrogen',''),null);
   assert.equal(createGoogleProvider('invalid/model','test-key'),null);
 });
 
 test('Google provider exposes a structured generation contract without exposing its key', () => {
-  const provider = createGoogleProvider('gemini-2.5-flash','test-key',async () =>
+  const provider = createGoogleProvider('gemini-4-hydrogen','test-key',async () =>
     new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"explanation":"Một câu giải thích."}'}]}}]}),{status:200}));
 
   assert.equal(provider.key,'google');
-  assert.equal(provider.model,'gemini-2.5-flash');
+  assert.equal(provider.model,'gemini-4-hydrogen');
   assert.deepEqual(Object.keys(provider).sort(),['generateStructured','key','model']);
 });
 
 test('Google provider emits token usage without logging prompt or account data', async () => {
   const events = [];
-  const provider = createGoogleProvider('gemini-2.5-flash','test-key',async () =>
+  const provider = createGoogleProvider('gemini-4-hydrogen','test-key',async () =>
     new Response(JSON.stringify({
       candidates:[{content:{parts:[{text:'{"explanation":"Một câu giải thích."}'}]}}],
       usageMetadata:{promptTokenCount:11,candidatesTokenCount:4,totalTokenCount:15},
@@ -37,7 +37,7 @@ test('Google provider emits token usage without logging prompt or account data',
     event:'buddy.provider.usage',
     requestId:'7769c5e1-1b3a-419c-8e92-06c40f22e14e',
     provider:'google',
-    model:'gemini-2.5-flash',
+    model:'gemini-4-hydrogen',
     task:'explain',
     latencyMs:events[0].latencyMs,
     promptTokens:11,
@@ -59,7 +59,7 @@ test('orchestration accepts the structured provider contract', async () => {
 });
 
 test('Google provider preserves upstream failure status for gateway policy', async () => {
-  const provider = createGoogleProvider('gemini-2.5-flash','test-key',async () => new Response('',{status:429}));
+  const provider = createGoogleProvider('gemini-4-hydrogen','test-key',async () => new Response('',{status:429}));
 
   await assert.rejects(
     provider.generateStructured({task:'classify',candidates:['work']},new AbortController().signal),
