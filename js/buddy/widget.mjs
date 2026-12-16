@@ -692,11 +692,11 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     }
     panel.hidden = !open;
     launcher.hidden = open;
-    root.classList.toggle('docked',docked && wide.matches);
+    root.classList.toggle('docked',docked);
     tool($('#dock'),docked ? 'expand' : 'shrink',docked ? 'Phóng to' : 'Khôi phục cửa sổ nhỏ');
     if (open) unread(false);
     controls(); stage.view();
-    const mode = open ? docked && wide.matches ? 'compact' : 'expanded' : 'hidden';
+    const mode = open ? docked ? 'compact' : 'expanded' : 'hidden';
     if (host.hasAttribute('data-in-lms')) {
       panel.setAttribute('role',mode === 'expanded' ? 'dialog' : 'region');
       panel.removeAttribute('aria-modal');

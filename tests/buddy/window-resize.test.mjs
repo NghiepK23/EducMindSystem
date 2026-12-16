@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {layout} from '../../js/buddy/layout.mjs';
 import {moveBuddyPanel,resizeBuddyPanel} from '../../js/buddy/window-resize.mjs';
 
+const styles = readFileSync(new URL('../../css/18-buddy.css',import.meta.url),'utf8');
 const start = {
   width:800,height:600,minWidth:360,minHeight:420,maxWidth:1200,maxHeight:800,
   offsetX:0,offsetY:0,docked:false,
@@ -17,6 +19,15 @@ test('renders resize handles for all four edges and corners',() => {
 
 test('marks the Buddy title bar as the drag handle',() => {
   assert.match(layout,/<header class="chat-tools" data-drag-handle>/);
+});
+
+test('keeps the dock control and compact panel available at small viewport sizes',() => {
+  const dockedPanelRule = styles.indexOf('.experience.docked #buddy {');
+  const desktopMediaRule = styles.indexOf('@media (min-width:901px) and (min-height:531px)');
+
+  assert.match(layout,/class="window-control zoom" id="dock"/);
+  assert.ok(dockedPanelRule >= 0 && dockedPanelRule < desktopMediaRule);
+  assert.doesNotMatch(styles,/#dock\s*\{\s*display\s*:\s*none\s*;?\s*\}/);
 });
 
 test('moves the Buddy window while keeping it inside the viewport',() => {
