@@ -1,4 +1,5 @@
-/* Luồng xác thực Supabase. */
+/* Luồng điều hướng và bước xác thực Supabase: đăng nhập, đăng ký, quên mật khẩu, xác nhận OTP và đặt lại mật khẩu. */
+/* Các hàm go* chỉ đổi authMode và vẽ lại, giữ nội dung thông báo/tình trạng xác thực nhất quán. */
 function goLogin() {
   authMode = 'login';
   authErr = '';
@@ -20,10 +21,12 @@ function goForgot() {
   render();
 }
 
+/* Điểm gọi đăng nhập; backendLogin() làm validation và kiểm tra trạng thái tài khoản ở tệp màn hình. */
 function doLogin() {
   backendLogin();
 }
 
+/* RPC này có thể không công khai trạng thái người dùng; null nghĩa là không xác định được, không phải tài khoản chưa tồn tại. */
 async function getAccountAuthStatus(email) {
   if (!supabaseClient) return null;
   const { data, error } = await supabaseClient.rpc('account_auth_status', {
@@ -38,6 +41,7 @@ async function accountExistsForPasswordRecovery(email) {
   return status?.exists === true ? true : status?.exists === false ? false : null;
 }
 
+/* Trả về mã khôi phục qua email, đồng thời che tồn tại tài khoản bằng thông báo chung để giảm rò rỉ. */
 async function doForgot() {
   const email = (document.getElementById('em')?.value || '').trim().toLowerCase();
   authEmail = email;
@@ -83,6 +87,7 @@ async function doForgot() {
   }
 }
 
+/* verifyOtp() phân biệt xác nhận đăng ký và khôi phục; recovery cần giữ phiên mở để đổi mật khẩu. */
 async function verifyBackendCode(purpose) {
   const token = (document.getElementById('auth-code')?.value || '').trim();
   if (!/^\d{6,10}$/.test(token)) {
@@ -154,6 +159,7 @@ async function verifyBackendCode(purpose) {
   }
 }
 
+/* Gửi lại mã theo đúng mục đích và áp dụng cùng quy tắc khóa/tồn tại tài khoản. */
 async function resendBackendCode(purpose) {
   const email = authEmail.trim().toLowerCase();
   backendBusy = true;
@@ -198,6 +204,7 @@ async function resendBackendCode(purpose) {
   }
 }
 
+/* Cập nhật mật khẩu mới, rồi đóng phiên để bắt buộc người dùng đăng nhập lại. */
 async function doReset() {
   const password = document.getElementById('np')?.value || '';
   const confirmation = document.getElementById('np2')?.value || '';

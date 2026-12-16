@@ -20,10 +20,13 @@ const DB = {
   clockSkew: 0,    // giờ máy chủ trừ giờ máy người dùng (mili giây)
   resetForms: false,
 };
+/* Trạng thái đơn phiên cho toàn bộ chế độ Supabase. DB.data chỉ thuộc trang hiện tại;
+   bộ đếm seq giúp lần nạp mới nhất thắng khi các yêu cầu bất đồng bộ hoàn tất lệch thứ tự. */
 /* Mỗi tệp trang đăng ký trang của mình vào DB_PAGES và các thao tác vào DB_ACT. */
 const DB_PAGES = {};   // khóa trang -> { title, sub, load(): Promise<data>, view(data): html, noClass }
 const DB_ACT = {};     // tên thao tác -> hàm (phần tử, sự kiện)
 
+/* Chỉ xem là phiên dữ liệu thật khi đăng nhập, session backend và hồ sơ đều sẵn sàng. */
 const dbActive = () => !!(logged && sess && sess.backend && DB.me);
 const dbIsAdmin = () => !!DB.me && DB.me.role === 'ADMIN';
 const dbIsTeacher = () => !!DB.me && DB.me.role === 'TEACHER';
@@ -257,6 +260,7 @@ async function dbSyncClock() {
     const t0 = Date.now();
     const server = await dbCall(EducMindDB.serverNow());
     const t1 = Date.now();
+    // Lấy trung điểm thời gian gửi/nhận để giảm sai số do độ trễ mạng.
     const skew = new Date(server).getTime() - (t0 + t1) / 2;
     if (Number.isFinite(skew)) DB.clockSkew = Math.abs(skew) < 1500 ? 0 : Math.round(skew);
   } catch (e) { console.warn('Không đọc được giờ máy chủ, dùng giờ của máy:', e.message || e); }
@@ -351,6 +355,7 @@ async function dbCourseLearningSettings(courseId) {
     return { ...settings, schemaMissing: false };
   } catch (e) {
     const raw = String(e.raw && e.raw.message || e.message || '');
+    // Chỉ fallback khi schema thiếu cột cấu hình; lỗi quyền/mạng vẫn phải nổi lên.
     const settingColumnMissing = /(?:lesson_unlock_mastery_threshold|gap_open_threshold|gap_close_threshold|mastery_need_threshold|mastery_good_threshold|recommendation_review_threshold|recommendation_advanced_threshold|practice_review_question_count|practice_targeted_question_count|practice_advanced_question_count)/.test(raw)
       && /(?:does not exist|schema cache|column)/i.test(raw);
     if (!settingColumnMissing) throw e;
@@ -366,6 +371,7 @@ async function dbCourseLearningSettings(courseId) {
 }
 /* Truy vấn theo danh sách mã (in.(...)): chia nhỏ để địa chỉ yêu cầu không quá dài; danh sách rỗng thì không gọi máy chủ. */
 async function dbCallIn(fn, ids, size = 60) {
+  // Khử trùng mã và chia lô để tránh URL truy vấn in.(...) quá dài; giữ thứ tự lô đầu vào.
   const uniq = [...new Set((ids || []).filter(Boolean))];
   let out = [];
   for (let i = 0; i < uniq.length; i += size) out = out.concat(await dbCall(fn(uniq.slice(i, i + size))));
@@ -608,6 +614,7 @@ async function dbLoad() {
     return true;
   }
   try {
+    // Chụp bộ nạp hiện tại trước await; nếu đổi trang trong lúc chờ, seq sẽ loại bỏ kết quả cũ.
     const d = P && P.load ? await P.load() : {};
     if (my !== DB.seq || dbIsAccountLocked()) return false;
     DB.data = d || {};
@@ -644,6 +651,7 @@ async function dbGo(page, arg, updateLocation = true) {
     page = 'assignments'; arg = {};
   }
   if (!DB_PAGES[page]) page = 'home';
+  // Không cho điều hướng ngầm làm mất lượt chơi chưa nộp; người học phải chủ động rời lượt.
   if (typeof dbAssignmentGameActive === 'function' && dbAssignmentGameActive()
       && !dbIsClassLockedSession()
       && (page !== DB.page || JSON.stringify(arg || {}) !== JSON.stringify(DB.arg || {}))) {
@@ -705,6 +713,7 @@ async function dbLoadCourse() {
 async function dbSetClass(id, page, arg) {
   if (dbIsAccountLocked()) return;
   if (id && !dbIsAdmin()) {
+    // Kiểm tra khóa từ máy chủ trước khi đổi ngữ cảnh để không tiếp tục dùng lớp vừa bị khóa.
     const status = await dbCall(EducMindDB.getClassLockStatus(id));
     if (!status) throw new Error('Không tìm thấy lớp học hoặc bạn không có quyền truy cập.');
     DB.classes = DB.classes.map((c) => c.id === id ? { ...c, admin_locked: !!status.admin_locked } : c);

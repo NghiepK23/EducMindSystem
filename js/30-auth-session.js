@@ -1,8 +1,10 @@
 /* Phiên xác thực Supabase. */
-const SESS_IDLE = 15; // thời gian hoạt động (phút)
-const PW_MIN = 8; // độ dài mật khẩu tối thiểu
+const SESS_IDLE = 15; // thời gian hoạt động tối đa của một phiên (phút).
+const PW_MIN = 8; // độ dài mật khẩu tối thiểu dùng ở các màn hình xác thực.
+/* Lấy tên hiển thị ngắn gọn của tài khoản; đồng thời tránh ném lỗi khi phiên chưa tồn tại. */
 const acctName = () => sess?.email || '';
 
+/* authGuard() ghi lại hoạt động theo từng lần render để phiên đăng nhập hết hạn sau 15 phút không hoạt động. */
 function authGuard() {
   if (backendRecovery && logged) {
     logged = false;

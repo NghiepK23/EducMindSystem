@@ -12,6 +12,8 @@ const DB_GAP_STATE = { OPEN: ['Cần hỗ trợ', 'need'], RESOLVED: ['Đã kh�
 async function dbLoadProgress() {
   const content = await dbLoadContent();
   const objIds = content.objectives.map((o) => o.id);
+  // Các truy vấn độc lập chạy song song theo tập mục tiêu của lớp; gợi ý cũ ngoài tập này
+  // bị loại để không hiện tham chiếu tới mục tiêu đã xóa/không thuộc khóa học hiện tại.
   const [mastery, gaps, recsAll, assignments, evidence, roster, practiceSessions] = await Promise.all([
     dbCallIn(EducMindDB.listMastery, objIds), dbCallIn(EducMindDB.listGaps, objIds), dbCall(EducMindDB.listRecommendations()),
     DB.course ? dbCall(EducMindDB.listAssignments(DB.course.id)) : [],
@@ -33,12 +35,15 @@ const dbPct = (v) => (v == null ? '—' : pct(v) + '%');
 const DB_PF = { state: {}, data: {} };
 const DB_PF_NONE = '_none';
 const DB_PF_OTHER = 'Bài học khác';
+/* Chuẩn hóa chuỗi tìm kiếm bằng Unicode: bỏ dấu tổ hợp và quy đ/thanh;
+   so khớp vì vậy không phân biệt dấu, hoa/thường và một phần ký tự đ/Đ. */
 const dbPfNorm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
 const dbPfLessonNumber = (title) => {
   const match = dbPfNorm(title).match(/^\s*bai\s*(\d+)\b/);
   return match ? Number(match[1]) : null;
 };
 
+/* Giữ bộ lọc riêng theo trang và khóa học để chuyển trang/lớp không dùng nhầm trạng thái cũ. */
 function dbPfSt(page) {
   const k = page + '|' + (DB.course ? DB.course.id : '');
   const state = DB_PF.state[k] || (DB_PF.state[k] = { lesson: 'all', q: '', fold: {} });
@@ -79,6 +84,7 @@ function dbPfScope(d, st, items, keyOf, other) {
 }
 /* Tìm không phân biệt hoa thường và dấu; mọi từ khóa phải có mặt trong văn bản. */
 const dbPfHit = (tokens, text) => { const t = dbPfNorm(text); return tokens.every((k) => t.includes(k)); };
+/* Lọc phải mở nhóm phù hợp mặc định; trạng thái mở/đóng do người dùng đặt sẽ ghi đè mặc định này. */
 const dbPfOpen = (st, key, idx, f) => (st.fold[key] === undefined ? (f.active || idx === 0) : st.fold[key]);
 
 /* Một khối bài học có tiêu đề bấm được để thu gọn hoặc mở. */
@@ -254,6 +260,7 @@ function dbMasteryTeacher(d, c) {
     else head.push(`<button type="button" class="db-pf-th" data-pf-toggle="${h(g.key)}" data-pf-slot="h${i}" aria-expanded="false" title="Mở ${g.items.length} mục tiêu của: ${h(g.title)}"><span class="db-pf-chev" aria-hidden="true"></span><span class="db-pf-th-t">${h(g.title)}</span><span class="muted"> · TB</span></button>`);
   });
   const cellHtml = (v, tip) => (v == null ? '<span class="muted">—</span>' : `<span class="db-cell ${tier(v)}"${tip ? ` title="${h(tip)}"` : ''}>${pct(v)}%</span>`);
+  // Chỉ tính trung bình trên điểm đã có; mục tiêu chưa có bằng chứng không bị xem là 0%.
   const rows = mem.map((m) => {
     const avg = dbMean(objs.map((o) => score(m, o)).filter(notNull));
     const tds = cols.map(({ g, open }) => {
@@ -339,6 +346,7 @@ function dbPfGaps(d, st) {
   const { f, options } = dbPfScope(d, st, d.gaps, keyOf, other);
   const hay = (g) => { const o = objById[g.objective_id]; return (T ? dbName(d.profiles[g.student_id]) : '') + ' ' + (o ? dbFormatObjectiveCode(o.code) + ' ' + o.description : '') + ' ' + dbPfTitle(d, keyOf(g), other) + ' ' + (g.reason || ''); };
   const shown = d.gaps.filter((g) => (f.lesson === 'all' || keyOf(g) === f.lesson) && dbPfHit(f.tokens, hay(g)));
+  // OPEN cần hỗ trợ, các trạng thái còn lại được gom thành lịch sử đã xử lý.
   const open = shown.filter((g) => g.status === 'OPEN'), closed = shown.filter((g) => g.status !== 'OPEN');
   const item = (g, showStudent = T) => `<div class="db-gap-row">
       <div class="db-gap-copy">
@@ -457,6 +465,7 @@ DB_PAGES.recommend = {
 function dbPfRecs(d, st) {
   const T = dbIsTeacher(), objById = dbById(d.objectives), other = DB_PF_OTHER;
   if (!T && DB_PRACTICE) {
+    // Khi đang luyện tập, thay nội dung gợi ý bằng phiên đang chạy để tránh mất tiến trình.
     const base = { f: dbPfScope(d, st, d.recs, (r) => dbPfKey(d, null), other), options: [], total: 0, active: false, placeholder: '', count: '' };
     return { ...base, html: dbPracticeView() };
   }
@@ -555,6 +564,7 @@ DB_ACT.respondRec = (el) => dbRun(el, async () => {
 }, el.dataset.status === 'ACCEPTED' ? 'Đã nhận gợi ý.' : 'Đã bỏ qua gợi ý.');
 
 DB_ACT.practiceStart = (el) => dbRun(el, async () => {
+  // Máy chủ chọn câu theo gợi ý/mục tiêu hiện hành; ID phiên được giữ để gửi đáp án và hoàn tất cùng lượt.
   DbAssignmentSfx.play('lights_down');
   const rows = await dbQuestionMediaForDisplay(await dbCall(EducMindDB.startPractice(el.dataset.id)));
   if (!rows.length) throw new Error('Chưa có câu hỏi phù hợp trong ngân hàng cho mục tiêu này.');

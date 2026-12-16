@@ -28,6 +28,8 @@ const DB_NAV_A = [
 let DB_ADMIN_SETTINGS_TAB = 'personal';
 let DB_TEACHER_SETTINGS_TAB = 'personal';
 
+/* Căn huy hiệu vai trò theo thanh bên; ở màn hình nhỏ huy hiệu bám sát nút thu gọn,
+   còn ở màn hình rộng thì đặt ở mép phải của thanh bên. */
 function dbPositionSideRoleBadge() {
   const layout = document.querySelector('#app>.layout');
   const side = layout?.querySelector(':scope > .side');

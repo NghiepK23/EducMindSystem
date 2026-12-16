@@ -26,6 +26,7 @@ const EducMindDB=(()=>{
   const rpc=(fn,args)=>supabaseClient.rpc(fn,args);
   const now=()=>new Date().toISOString();
   const me=()=>sess?.userId;
+  /* Các thao tác quản trị chạy qua Edge Function để luôn thực thi với quyền máy chủ được kiểm soát. */
   const invokeAdmin=async(body)=>{
     const {data,error}=await supabaseClient.functions.invoke('admin-actions',{body});
     if(error){

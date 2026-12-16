@@ -1,11 +1,14 @@
 import {objectFields, only, pages, promptId, uuid, validAction, validRef, intents, lookup, allowedIntents} from './common.mjs?v=buddy-dynamic-prompts-1';
 
+// Tạo phần tử DOM an toàn, nội dung gợi ý, thông báo và khối chức năng dùng chung của giao diện.
+// Luôn dùng textContent cho dữ liệu động để tránh chèn HTML từ tên người dùng hoặc phản hồi.
 export function el(tag,cls = '',text = '') {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
   if (text) node.textContent = text;
   return node;
 }
+// Tạo icon SVG tham chiếu đến symbol đã khai báo trong layout, không chèn markup động.
 export function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
   const use = document.createElementNS(svg.namespaceURI,'use');
@@ -14,18 +17,21 @@ export function icon(name) {
   svg.append(use);
   return svg;
 }
+// Tạo nút kiểu button với type mặc định và callback click an toàn.
 export function button(label,cls,click) {
   const b = el('button',cls,label);
   b.type = 'button';
   b.addEventListener('click',click);
   return b;
 }
+// Cập nhật đồng thời title và aria-label để tooltip/icon kiểm soát phục vụ truy cập.
 export function tool(b,name,label) {
   b.title = label;
   b.setAttribute('aria-label',label);
   b.querySelector('use').setAttribute('href','#' + name);
 }
 
+// Xây lời chào và lời mời theo vai trò, danh xưng cấu hình và tên hiển thị.
 export function greetingCopy(scope) {
   const name = String(scope.display || '').trim();
   const honorific = String(scope.honorific || '').trim();
@@ -51,6 +57,7 @@ export function greetingCopy(scope) {
   return {greeting:`Chào${name ? ` ${name}` : ''}!`,invitation:'Hôm nay bạn muốn tra cứu gì?'};
 }
 
+// Thay danh xưng mặc định “Thầy/cô” trong văn bản bằng danh xưng thực tế của giáo viên.
 export function personalizeTeacherText(text,honorific) {
   const title = String(honorific || '').trim();
   if (typeof text !== 'string' || !title || title.toLocaleLowerCase('vi') === 'thầy/cô') return text;
@@ -60,6 +67,7 @@ export function personalizeTeacherText(text,honorific) {
 }
 
 // Các thẻ này chỉ điền câu hỏi. Mọi câu đều được xử lý như khi gõ vào ô soạn.
+// Chọn tối đa các câu gợi ý phù hợp với trang, vai trò và đối tượng đang xem.
 function basePrompts(scope) {
   const {context,teacher} = scope;
   if (scope.admin) return [
@@ -139,6 +147,7 @@ const extraPrompts = scope => scope.admin ? [
   ['query','Thông báo chưa đọc','Em có bao nhiêu thông báo chưa đọc?'],
   ['work','Bài có thể nộp','Em còn bài nào có thể nộp ngay?'],
 ] : [];
+// Hợp nhất gợi ý cơ bản/bổ sung rồi loại trùng theo promptId để tạo danh mục.
 export function promptCatalog(scope) {
   const cards = [...basePrompts(scope),...extraPrompts(scope)];
   const seen = new Set();
@@ -149,12 +158,14 @@ export function promptCatalog(scope) {
     return true;
   }).map(([symbol,label,text]) => ({id:promptId(label),symbol,label,text}));
 }
+// Trả gợi ý thô hoặc ánh xạ danh sách ID đã được máy chủ đề xuất.
 export function prompts(scope, ids = null) {
   if (ids === null) return basePrompts(scope);
   const catalog = new Map(promptCatalog(scope).map(card => [card.id,card]));
   return ids.map(id => catalog.get(id)).filter(Boolean)
     .map(({symbol,label,text}) => [symbol,label,text]);
 }
+// Sinh câu hỏi tiếp theo dựa trên ý định, trạng thái phản hồi và ranh giới vai trò.
 export function nextQuestions(reply,teacher,admin = false) {
   if (reply.status === 'refused' || reply.mood || reply.choices?.length) return [];
   if (admin) {
@@ -174,6 +185,7 @@ export function nextQuestions(reply,teacher,admin = false) {
   if (reply.status === 'clarify') return teacher ? ['Tình hình lớp?','Ai cần hỗ trợ?'] : ['Tỷ lệ câu đúng 7 ngày qua?','Tiến độ của em?'];
   return next[reply.intent] || [];
 }
+// Chuyển hành động điều hướng thành nhãn nút ngắn, dễ hiểu cho vai trò hiện tại.
 export function actionName(target,teacher,admin = false) {
   if (target.arg.detailTab) return 'Xem bài nộp';
   if (target.page === 'report') return 'Mở Báo cáo tiến bộ';
@@ -193,6 +205,7 @@ export const messages = {
   TIMEOUT:'Mình mất nhiều thời gian hơn dự kiến. Hãy thử lại nhé.',
 };
 const fields = ['version','requestId','intent','intentSource','status','answer','advice','explanation','ref','sources','asOf','actions','choices','code'];
+// Cú hóa và kiểm tra phản hồi API; từ chối schema sai, quyền sai hoặc mã trạng thái không hợp lệ.
 export function validate(reply,requestId,role) {
   const fail = () => {throw new Error('LMS_UNAVAILABLE');};
   const teacher = typeof role === 'object' && role !== null ? role.teacher === true : role === true;
@@ -217,6 +230,7 @@ export function validate(reply,requestId,role) {
       (code === 'MASTERY_REACHED' && !teacher && intent === 'mastery' && ref?.objectiveId)))) fail();
   return {requestId,intent,intentSource,status,answer,advice,explanation,ref,sources,asOf,actions,choices,code};
 }
+// Ghép tên trang nguồn với thời điểm asOf được định dạng theo múi giờ LMS.
 export function sourceLine(reply,zone) {
   const time = new Intl.DateTimeFormat('en-GB',{timeZone:zone,day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   return reply.sources.map(key => pages[key]).join(' · ') + ' · ' + time.format(new Date(reply.asOf)).replace(',','');
@@ -224,6 +238,7 @@ export function sourceLine(reply,zone) {
 
 const resourceHeading = line => line.length <= 100 && /\p{L}/u.test(line) &&
   (line.endsWith(':') || (line === line.toLocaleUpperCase('vi') && /\p{Lu}/u.test(line)));
+// Gom hai danh sách được đánh số thành các section khi tiêu đề khai báo đủ chính xác số phần tử.
 function groupCountedResourceLists(blocks) {
   const headings = blocks.filter(block => block.type === 'heading').slice(0,2).map(block => block.text);
   let firstHeader, secondHeader;
@@ -257,6 +272,7 @@ function groupCountedResourceLists(blocks) {
     ...other,
   ];
 }
+// Tách câu trả lời tài liệu thành nội dung, citation và block heading/list để render an toàn.
 export function parseResourceAnswer(answer) {
   if (typeof answer !== 'string') return null;
   const match = answer.match(/(?:^|\n)Nguồn:\s*([^\r\n]+)\s*$/u);

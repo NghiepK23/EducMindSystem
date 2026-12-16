@@ -1,6 +1,8 @@
 /* EducMind · js/db/10-home.js
    Trang Tổng quan của giáo viên và học sinh. */
 
+/* Chỉ nạp dữ liệu của lớp đang chọn; quản trị viên dùng API tổng quan toàn hệ thống
+   và không cần chuỗi truy vấn bài tập, nội dung hay học sinh của một lớp cụ thể. */
 DB_PAGES.home = {
   title: 'Tổng quan',
   async load() {

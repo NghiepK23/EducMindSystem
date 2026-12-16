@@ -1,3 +1,7 @@
+/* EducMind · js/db/19-buddy-resource-ingestion.js
+   Hàng đợi đánh chỉ mục tài liệu cho Buddy.
+   Mỗi tài nguyên chỉ xử lý một lần trong chu kỳ hiện tại; tiến độ và tệp tải lên được lưu tạm trong bộ nhớ. */
+
 const DB_BUDDY_RESOURCE_INGESTION_ACTIVE = new Set();
 const DB_BUDDY_RESOURCE_INGESTION_FILES = new Map();
 const DB_BUDDY_RESOURCE_INGESTION_PROGRESS = new Map();

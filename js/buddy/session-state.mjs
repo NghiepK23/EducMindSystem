@@ -1,9 +1,12 @@
+// Lưu trạng thái phiên Buddy trong sessionStorage; dữ liệu phải khớp identity mới được khôi phục.
 const key = 'educmind.buddy.session.v1';
 
+// Ghi cảnh báo tóm tắt loại lỗi storage mà không lộ dữ liệu phiên.
 function report(action,error) {
   console.warn(`Buddy session state ${action} failed`,{name:error?.name || 'StorageError'});
 }
 
+// Đọc phiên chỉ khi identity khớp và phiên có đúng schema/version đang hỗ trợ.
 export function readBuddySession(identity,storage = () => window.sessionStorage) {
   try {
     const store = storage();
@@ -21,6 +24,7 @@ export function readBuddySession(identity,storage = () => window.sessionStorage)
   }
 }
 
+// Ghi phiên JSON; thất bại storage được cô lập để giao diện vẫn hoạt động.
 export function writeBuddySession(state,storage = () => window.sessionStorage) {
   try {
     storage().setItem(key,JSON.stringify(state));
@@ -31,6 +35,7 @@ export function writeBuddySession(state,storage = () => window.sessionStorage) {
   }
 }
 
+// Xóa phiên Buddy; lỗi storage được báo nhưng không lan ra luồng gọi.
 export function clearBuddySession(storage = () => window.sessionStorage) {
   try {
     storage().removeItem(key);

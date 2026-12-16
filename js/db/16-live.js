@@ -23,6 +23,8 @@ const DB_LIVE = {
   dataRefreshChecking: false, dataRefreshPending: false,
 };
 
+/* Realtime và polling là hai cơ chế bổ sung: nếu kênh chính hoặc kênh quyền truy cập
+   không đăng ký thành công, polling tương ứng tiếp tục duy trì dữ liệu mới. */
 function dbSyncRealtimeFallbacks() {
   if (DB_LIVE.mainSubscribed) {
     if (DB_LIVE.poll) { clearInterval(DB_LIVE.poll); DB_LIVE.poll = null; }
@@ -55,6 +57,7 @@ function dbHeartbeatAccountPresence() {
 }
 function dbScheduleRealtimeAccessRefresh() {
   if (!dbActive() || dbIsAdmin()) return;
+  // Gộp nhiều sự kiện lớp/thành viên trong cùng đợt để tránh refresh quyền liên tiếp.
   if (DB_LIVE.accessRefreshTimer) clearTimeout(DB_LIVE.accessRefreshTimer);
   DB_LIVE.accessRefreshTimer = setTimeout(() => {
     DB_LIVE.accessRefreshTimer = null;
@@ -63,6 +66,8 @@ function dbScheduleRealtimeAccessRefresh() {
 }
 function dbScheduleRealtimeDataRefresh() {
   if (!dbActive()) return;
+  // Gộp các thay đổi liên quan vừa nhận; hàm refresh bên dưới giữ tối đa một lượt chạy,
+  // rồi xử lý thêm một lượt nếu sự kiện đến trong khi đang chờ.
   if (DB_LIVE.refreshTimer) clearTimeout(DB_LIVE.refreshTimer);
   DB_LIVE.refreshTimer = setTimeout(() => {
     DB_LIVE.refreshTimer = null;
@@ -72,6 +77,7 @@ function dbScheduleRealtimeDataRefresh() {
 async function dbRefreshRealtimeData() {
   if (!dbActive()) return;
   if (DB_LIVE.dataRefreshChecking) {
+    // Chỉ cần một lượt refresh bổ sung cho mọi sự kiện dồn trong lúc request đang chạy.
     DB_LIVE.dataRefreshPending = true;
     return;
   }
@@ -102,6 +108,8 @@ function dbLiveStart() {
   try {
     if (typeof supabaseClient === 'undefined' || !supabaseClient.channel) return;
     const ch = supabaseClient.channel('db-notifs-' + DB.me.id);
+    // Kênh chính cập nhật thông báo, hồ sơ/khóa và dữ liệu trang; callback chỉ lên lịch
+    // refresh để không tạo nhiều request khi nhiều bảng cùng thay đổi.
     ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + DB.me.id }, (payload) => {
       const n = payload && payload.new;
       if (!n || !n.id || DB.notifs.some((x) => x.id === n.id)) return;
@@ -145,6 +153,8 @@ function dbLiveStart() {
       dbSyncRealtimeFallbacks();
     });
     DB_LIVE.channel = ch;
+    // Kênh riêng báo thay đổi quyền truy cập; vẫn duy trì polling nếu kênh này lỗi,
+    // độc lập với trạng thái đăng ký của kênh dữ liệu chính.
     const accessChannel = supabaseClient.channel('educmind-access:' + DB.me.id, { config: { private: true } })
       .on('broadcast', { event: 'class_access_changed' }, () => {
         dbScheduleRealtimeAccessRefresh();
@@ -164,6 +174,8 @@ function dbLiveStart() {
   }
 }
 function dbLiveStop(clearPresence = true) {
+  // Dừng tất cả heartbeat, kênh, interval và timeout khi đổi phiên/đăng xuất;
+  // clearPresence=false dùng khi khởi động lại để không báo phiên đã kết thúc.
   if (DB_LIVE.presenceHeartbeat) { clearInterval(DB_LIVE.presenceHeartbeat); DB_LIVE.presenceHeartbeat = null; }
   if (clearPresence && DB.me?.id) dbSendAccountPresence(false);
   if (typeof dbAdminStopAccountPresencePolling === 'function') dbAdminStopAccountPresencePolling();

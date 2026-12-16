@@ -41,9 +41,12 @@ function dbtfCell(c) {
 }
 
 /* ================= ZIP không nén (đủ cho OOXML) ================= */
+/* Tệp OOXML là ZIP không nén: bộ tạo này ghi header/local directory theo độ lệch byte thực tế,
+   đủ CRC32 và đường dẫn phần tử để Word/Excel mở đúng mà không phụ thuộc thư viện nén. */
 const DBZIP = (() => {
   let T = null;
   const crc = (b) => {
+    // CRC32 dùng bảng tra tạo lười một lần; checksum cần cho cả header tệp và directory ZIP.
     if (!T) { T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; } }
     let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = T[(c ^ b[i]) & 255] ^ (c >>> 8);
     return (c ^ 0xFFFFFFFF) >>> 0;
@@ -123,6 +126,7 @@ const DBDOCX = (() => {
     const borders = o.noBorder ? bdrAll('nil', 0, 'auto') : bdrAll('single', 4, '7F8FA6');
     return `<w:tbl><w:tblPr><w:tblW w:w="${total}" w:type="dxa"/>${o.center ? '<w:jc w:val="center"/>' : ''}<w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="20" w:type="dxa"/><w:left w:w="85" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/><w:right w:w="85" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
   };
+  // Làm tròn xuống từng cột rồi dồn phần dư vào cột cuối để tổng bề rộng luôn đúng W.
   const splitWidths = (W, pcts) => { const sum = pcts.reduce((a, b) => a + b, 0); const w = pcts.map((x) => Math.floor(W * x / sum)); w[w.length - 1] += W - w.reduce((a, b) => a + b, 0); return w; };
 
   /* ---- bảng dữ liệu ---- */
@@ -130,6 +134,7 @@ const DBDOCX = (() => {
     const n = t.headers.length, al = t.align || [];
     let pcts = t.widths;
     if (!pcts) {
+      // Ước lượng tương đối từ tiêu đề/nội dung, có chặn min/max để cột không quá hẹp/rộng.
       pcts = t.headers.map((hd, i) => {
         let m = 0; t.rows.forEach((row) => { if (Array.isArray(row)) m = Math.max(m, dbtfCell(row[i]).text.length); });
         return Math.min(40, Math.max(Math.min(String(hd).length, 14), m, 4));
@@ -388,11 +393,14 @@ const DBXLSX = (() => {
         span(rn, spans[i][0], spans[i][1], t.name || '', { b: true, h: 'center', v: 'center' });
       });
     }
+    // Excel không thể gắn AutoFilter liền mạch qua dòng phân nhóm; chỉ bật khi bảng không có section.
     const filter = nHead && lastBody >= firstBody && !hasSection && s.filter !== false ? [headIdx, lastBody, nHead - 1] : null;
     return { rows, merges, widths, headIdx, filter, ncol, freezeRows: headIdx <= 7 && lastBody >= firstBody ? headIdx + 1 : 0, freezeCols: s.freezeCols || 0, landscape: ncol >= 6 };
   }
 
   function build(sheets, o) {
+    // Bảng dùng shared strings và styles dedupe để giảm kích thước; chỉ ô có formula mới
+    // được ghi thẻ <f>, các ô số/văn bản còn lại dùng kiểu OOXML tương ứng.
     const st = Styles(), sst = [], sstMap = {};
     const si = (t) => { if (sstMap[t] == null) { sst.push(t); sstMap[t] = sst.length - 1; } return sstMap[t]; };
     const names = sheets.map((s) => s.name.replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31));
@@ -479,6 +487,7 @@ const DBTF = {
   /* Đọc tệp Excel (.xlsx/.xls/.csv) → [{ name, rows: [[..], ..] }]. */
   async readSheets(file) {
     if (typeof XLSX === 'undefined') throw new Error('Thư viện đọc/ghi Excel (SheetJS) chưa được nạp.');
+    // Đọc mọi sheet thành ma trận giữ nguyên cột trống để các bộ nhập tự dò hàng tiêu đề.
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     return wb.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', blankrows: false }) }));
   },

@@ -2,11 +2,13 @@
    Đăng nhập / đăng ký bằng Supabase và khôi phục phiên. Sau khi đăng nhập, các màn hình dữ liệu thật nằm trong js/db/. */
 /* Giữ lại họ tên và vai trò đã nhập ở biểu mẫu đăng ký khi biểu mẫu được vẽ lại (ví dụ sau một lỗi nhập liệu). */
 let authSignupName='',authSignupRole='STUDENT',authSignupClassName='',authSignupSubject='';
+/* Khi đổi vai trò đăng ký, ẩn/hiện nhóm lớp-môn để tránh gửi dữ liệu của vai trò không áp dụng. */
 function signupRoleChanged(value){
   authSignupRole=value==='TEACHER'?'TEACHER':'STUDENT';
   const fields=document.getElementById('su-teacher-fields');
   if(fields)fields.hidden=authSignupRole!=='TEACHER';
 }
+/* Dịch thông báo Supabase thành hướng dẫn tiếng Việt ngắn gọn và giữ nguyên thông báo kỹ thuật nếu không nhận diện được. */
 function backendErrorText(e){
   const m=String(e?.message||e?.error_description||'');
   if(/new password should be different from the old password|password should be different from the old password|new password must be different from the old password/i.test(m))return 'Mật khẩu mới phải khác mật khẩu cũ.';
@@ -36,6 +38,7 @@ function backendErrorText(e){
     ||(!/[ăâđêôơưàáạảãầấậẩẫằắặẳẵèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]/i.test(m)&&/\s/.test(m)&&/[a-z]{3,}/i.test(m));
   return looksEnglish?'Đã xảy ra lỗi khi xử lý yêu cầu. Vui lòng thử lại. Nếu lỗi vẫn tiếp diễn, hãy liên hệ quản trị viên.':m||'Không thể kết nối Supabase. Hãy kiểm tra mạng và cấu hình xác thực.';
 }
+/* Đăng nhập: kiểm tra tài khoản rồi gọi API xác thực; mọi lỗi được giữ trên cùng màn hình thay vì chuyển trang. */
 async function backendLogin(){
   if(!supabaseClient){authErr='Không tải được thư viện Supabase. Hãy kết nối Internet rồi tải lại trang.';render();return}
   const em=(document.getElementById('em')?.value||'').trim().toLowerCase(),pw=document.getElementById('pw')?.value||'';

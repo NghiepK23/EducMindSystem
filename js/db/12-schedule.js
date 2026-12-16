@@ -13,6 +13,7 @@ let DB_SCHED_DELETED = new Set();
 let DB_SCHED_CURRENT_KEYS = [];
 
 function dbSchedScope() {
+  // Trạng thái hoàn tất/xóa chỉ áp dụng trong lớp hiện tại, không lẫn việc giữa các lớp.
   return DB.classId || '';
 }
 function dbSchedLoadState() {
@@ -37,6 +38,7 @@ DB_PAGES.schedule = {
     if (!DB.classId) return {};
     const content = await dbLoadContent();
     const assignments = DB.course ? await dbCall(EducMindDB.listAssignments(DB.course.id)) : [];
+    // Danh sách việc được suy ra từ bài tập, bài nộp, mastery và gaps; roster chỉ cần cho giáo viên.
     const [submissions, mastery, gaps, roster] = await Promise.all([
       dbCallIn(EducMindDB.listSubmissions, assignments.map((a) => a.id)),
       dbCallIn(EducMindDB.listMastery, content.objectives.map((o) => o.id)), dbCallIn(EducMindDB.listGaps, content.objectives.map((o) => o.id)),
@@ -72,6 +74,8 @@ DB_PAGES.schedule = {
 };
 
 /* --- suy ra việc cần làm từ dữ liệu sẵn có --- */
+/* Mức ưu tiên là bậc sắp xếp, không lưu trên máy chủ:
+   0 quá hạn, 1 hôm nay, 2 trong ba ngày tới, 3 các sự kiện xa hơn. */
 function dbSchedPrio(at) {
   const now = dbNow(), day = 86400000;
   if (at < now) return 0;
@@ -80,6 +84,8 @@ function dbSchedPrio(at) {
   return 3;
 }
 function dbSchedStudent(d) {
+  // Học sinh chỉ thấy bài đã xuất bản chưa nộp; bài quá hạn vẫn được liệt kê để thể hiện
+  // khả năng nộp bù (nếu được phép), và mỗi lỗ hổng mở tạo một việc ôn theo mục tiêu.
   const mine = Object.fromEntries(d.submissions.map((s) => [s.assignment_id, s]));
   const items = [];
   for (const a of d.assignments) {
@@ -96,6 +102,8 @@ function dbSchedStudent(d) {
   return items;
 }
 function dbSchedTeacher(d) {
+  // Giáo viên cần đánh giá mọi bài nộp chưa chấm và theo dõi các hạn sắp đến;
+  // bản nháp được gộp thành một nhắc việc duy nhất.
   const subsBy = dbGroup(d.submissions, 'assignment_id'), items = [];
   for (const a of d.assignments) {
     const subs = subsBy[a.id] || [], un = subs.filter((s) => s.graded_at == null);
@@ -117,6 +125,7 @@ function dbSchedItem(x, done) {
 DB_ACT.schedOpen = async (el) => {
   const key = el.dataset.schedKey;
   if (key && !DB_SCHED_DONE.has(key)) {
+    // Đánh dấu hoàn tất trước khi điều hướng; nếu lưu sở thích lỗi thì khôi phục từ bản đã lưu.
     DB_SCHED_DONE.add(key);
     try { await dbSchedSaveState(); }
     catch (error) { dbSchedLoadState(); throw error; }

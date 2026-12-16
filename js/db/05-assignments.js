@@ -43,11 +43,15 @@ const DB_ASSIGNMENT_GAME = {
   icon: '💎',
   description: 'Chinh phục thử thách, chốt đáp án chính xác và vươn lên đỉnh cao Tri thức!',
 };
+/* Luật chấm dùng chung cho chế độ "Ai là triệu phú": câu trả lời được lưu theo từng chỉ số
+   câu hỏi; tổng điểm chỉ cộng số điểm của bậc mà người chơi trả lời đúng. */
 const DB_MILLIONAIRE_TIERS_15 = [
   100, 200, 300, 500, 1000,
   2000, 4000, 8000, 16000, 32000,
   64000, 125000, 250000, 500000, 1000000,
 ];
+/* Sắp câu theo độ khó tăng dần; display_order chỉ phân định thứ tự bên trong cùng mức,
+   còn giá trị thiếu/không nhận diện được xem như Trung bình để không loại câu khỏi lượt chơi. */
 function dbSortMillionaireQuestionsByDifficulty(questions) {
   const rank = { EASY: 1, MEDIUM: 2, HARD: 3 };
   return [...(questions || [])].sort((a, b) =>
@@ -125,9 +129,12 @@ function dbMillionaireBuildTiers(total) {
     let points;
     if (n === 1) points = 1000000;
     else if (n <= 15) {
+      // Nội suy chỉ số bậc để chia đều thang 15 mức cho bộ câu hỏi ngắn hơn.
       const idx = Math.round((i / (n - 1)) * (DB_MILLIONAIRE_TIERS_15.length - 1));
       points = DB_MILLIONAIRE_TIERS_15[idx];
     } else {
+      // Với nhiều hơn 15 câu, dùng đường cong lũy thừa từ 100 đến 1.000.000,
+      // làm tròn xấp xỉ hai chữ số có nghĩa để bảng điểm dễ đọc.
       const ratio = i / (n - 1);
       const raw = 100 * Math.pow(10000, ratio);
       const mag = Math.pow(10, Math.max(1, Math.floor(Math.log10(raw)) - 1));
@@ -241,6 +248,8 @@ DB_PAGES.assignments = {
   leave() { DbAssignmentMusic.stopAssignmentMusic(); },
   async load() {
     const content = await dbLoadContent();
+    // Tải quan hệ và câu trả lời theo nhóm để giảm lượt gọi; chỉ giáo viên cần roster
+    // cùng ngân hàng câu hỏi, học sinh chỉ nhận câu hỏi của bài đang mở nếu được phép làm.
     const activeAssignments = DB.course ? await dbCall(EducMindDB.listAssignments(DB.course.id)) : [];
     const assignments = activeAssignments;
     const ids = assignments.map((a) => a.id);
@@ -934,6 +943,8 @@ DB_ACT.saveAssignment = (form) => dbRun(form, async (v) => {
     if (new Date(lateClose) < new Date(dbNow()) && !lateCloseUnchanged) throw new Error('Thời điểm ngừng nhận bài muộn không được ở quá khứ.');
     if (new Date(lateClose) <= new Date(due)) throw new Error('Thời điểm ngừng nhận bài muộn phải sau hạn nộp.');
   }
+  // Tệp được phân tích trước khi ghi bài; sau đó ID câu hỏi được giữ trên form để lần thử lại
+  // không tạo bản sao nếu một bước ghi tiếp theo thất bại giữa chừng.
   const selectedImportFile = form.querySelector('#db-af-file')?.files?.[0];
   if (source === 'FILE' || (id && selectedImportFile)) {
     const file = selectedImportFile;
@@ -960,6 +971,7 @@ DB_ACT.saveAssignment = (form) => dbRun(form, async (v) => {
     unlock_mastery_threshold: unlockThreshold / 100,
   };
   let a;
+  // Ghi bài trước để có ID gắn câu hỏi/mục tiêu; các liên kết được đồng bộ ở những bước sau.
   if (id) { a = await dbCall(EducMindDB.updateAssignment(id, { ...row, topic_id: null })); }
   else a = await dbCall(EducMindDB.createAssignment({ ...row, course_id: course.id, max_score: 1 }));
   form.dataset.id = a.id;
@@ -1037,6 +1049,8 @@ DB_ACT.saveAssignment = (form) => dbRun(form, async (v) => {
       addedQuestions = newQuestions.length;
     }
   }
+  // Sau bài nộp đầu tiên, giữ nguyên danh sách câu hỏi để không làm lệch bài đã làm;
+  // các liên kết mục tiêu vẫn được cập nhật theo lựa chọn hiện tại.
   const questionLinksLocked = id && DB.data.submissions.some((submission) => submission.assignment_id === id);
   if (id && !isNewAssignment && !questionLinksLocked) {
     const desiredQuestions = new Set([...questionIds, ...imported.map((question) => question.id), ...reusedQuestions.map((question) => question.id)]);
@@ -1927,6 +1941,8 @@ DB_ACT.assignmentCheckAnswer = (el) => dbRun(el, async () => {
   const answer = answers[q.question_id];
   if (dbAssignmentAnswerBlank(answer)) throw new Error('Hãy chọn hoặc nhập câu trả lời trước khi chốt đáp án cuối cùng.');
   flow.answers = answers;
+  // Khóa câu hiện tại trước khi gọi máy chủ để chặn gửi lặp; phản hồi chỉ cập nhật
+  // đúng lượt chơi còn hoạt động, tránh kết quả muộn ghi vào một lượt mới.
   flow.lockingIndex = stepIndex;
   DbAssignmentSfx.play('lock');
   render();
@@ -2287,6 +2303,7 @@ DB_ACT.submitAssignment = (form) => dbRun(form, async () => {
   if (!hasAnswer) throw new Error('Hãy trả lời ít nhất một câu trước khi nộp bài.');
   if (!DB_ASSIGNMENT_FLOW) throw new Error('Không tìm thấy lượt làm bài đang mở.');
   DB_ASSIGNMENT_FLOW.submissionToken ||= crypto.randomUUID();
+  // Token ổn định trong cả lần thử lại, giúp máy chủ nhận diện yêu cầu nộp trùng.
   const saved = await dbCall(EducMindDB.submitAssignmentAttempt(a.id, DB_ASSIGNMENT_FLOW.submissionToken, questions.map((q) => ({
     question_id: q.question_id,
     answer_content: answers[q.question_id],

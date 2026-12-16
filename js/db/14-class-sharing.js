@@ -1,3 +1,7 @@
+/* EducMind · js/db/14-class-sharing.js
+   Tiện ích đồng bộ tệp tài nguyên dùng chung giữa lớp nguồn và lớp đích.
+   Chỉ sao chép/xóa tệp vật lý; cấu trúc chia sẻ và quyền truy cập do máy chủ quản lý. */
+
 async function dbSharedResourceFiles(sourceClassId) {
   try { return await dbCall(EducMindDB.listClassContentShareFiles(sourceClassId)); }
   catch (error) {

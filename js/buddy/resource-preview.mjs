@@ -1,3 +1,5 @@
+// Xác định loại xem trước từ tệp và phân tích các vị trí trích dẫn như trang, sheet hoặc thời gian.
+// Ưu tiên MIME khi loại tệp không suy ra rõ ràng từ phần mở rộng.
 export function resourcePreviewKind(fileName,mime = '') {
   const extension = String(fileName || '').split('.').pop()?.toLowerCase() || '';
   const contentType = String(mime || '').toLowerCase();
@@ -14,6 +16,7 @@ export function resourcePreviewKind(fileName,mime = '') {
   return 'unsupported';
 }
 
+// Chuyển dấu thời gian mm:ss hoặc hh:mm:ss thành tổng số giây; trả null nếu sai định dạng.
 function timestampSeconds(value) {
   const parts = value.split(':').map(Number);
   if (parts.some(part => !Number.isFinite(part))) return null;
@@ -22,6 +25,7 @@ function timestampSeconds(value) {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
 }
 
+// Phân tích trích dẫn thành mục PDF/page, sheet hoặc thời điểm media để cuộn/nhảy tới vị trí.
 export function resourcePreviewTarget(locator) {
   if (typeof locator !== 'string') return null;
   const location = locator.trim();

@@ -12,6 +12,8 @@ const DB_QDIFF = { EASY: 'Dễ', MEDIUM: 'Trung bình', HARD: 'Khó' };
 const DB_QBLOOM = { REMEMBER: 'Nhớ', UNDERSTAND: 'Hiểu', APPLY: 'Vận dụng', ANALYZE: 'Phân tích', EVALUATE: 'Đánh giá', CREATE: 'Sáng tạo' };
 const DB_QAUTO = ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'FILL_IN_BLANK', 'MATCHING'];
 const DB_QOPTIONS = 26;
+/* Chất lượng bộ câu hỏi dựa trên ba điều kiện độc lập: tối thiểu 10 câu,
+   hiện diện đủ ba mức độ Dễ–Trung bình–Khó và ít nhất hai dạng câu hỏi. */
 const DB_QUESTION_QUALITY_RULES = { minimumQuestions: 10, minimumKinds: 2, difficulties: ['EASY', 'MEDIUM', 'HARD'] };
 const dbLetter = (i) => String.fromCharCode(65 + i);
 function dbQuestionOptionText(option, index) {
@@ -277,6 +279,8 @@ function dbQuestionMatchingOptions(options) {
 }
 function dbQuestionMatchingOrder(questionId, count, orderSeed) {
   const order = Array.from({ length: count }, (_, i) => i);
+  // Hash seed + hoán vị Sattolo tạo thứ tự ổn định trong một lượt, nhưng vẫn đổi đáp án;
+  // dùng cùng seed khi vẽ lại để lựa chọn đã nhập không bị nhảy sang mục khác.
   let seed = 2166136261;
   const seedText = orderSeed ? `${questionId}:${orderSeed}` : questionId;
   for (const char of String(seedText || '')) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619) >>> 0;
@@ -498,6 +502,8 @@ DB_PAGES.questions = {
   sub: 'Câu hỏi dùng cho bài tập của lớp. Gắn mục tiêu để kết quả được tính vào mức nắm vững.',
   async load() {
     const content = await dbLoadContent();
+    // Chỉ tải media có URL dùng được cho giao diện sau khi lấy danh sách câu hỏi;
+    // liên kết mục tiêu giữ riêng để bảng nhóm câu theo đúng bài học/chủ đề.
     const questions = DB.course ? await dbQuestionMediaForDisplay(await dbCall(EducMindDB.listQuestions(DB.course.id))) : [];
     const links = await dbCallIn(EducMindDB.listQuestionObjectives, questions.map((q) => q.id));
     return { ...content, questions, qlinks: links };
@@ -797,6 +803,8 @@ function dbQuestionForm(d, q) {
 }
 /* Đổi dạng câu hỏi: chỉ đổi thuộc tính data-kind của biểu mẫu, CSS tự hiện đúng phần đáp án (không vẽ lại, không mất nội dung đã nhập). */
 DB_ACT.questionKind = (el) => { el.closest('form').dataset.kind = el.value; };
+/* Đọc biểu mẫu theo loại câu hỏi hiện tại, xác thực cấu trúc đáp án và giữ media còn hợp lệ
+   trước khi cập nhật câu hỏi; tệp media bị đánh dấu xóa chỉ dọn sau khi cập nhật thành công. */
 DB_ACT.saveQuestionEdit = (form) => dbRun(form, async (v) => {
   const questionId = form.dataset.questionId;
   const q = DB.data.questions.find((item) => item.id === questionId);
@@ -1110,6 +1118,8 @@ function dbQuestionImportPreviewItems(form, parsed) {
   });
 }
 function dbParseQuestionImportRows(rows, lessonId) {
+  // Chuẩn hóa tiêu đề, dạng câu và mã mục tiêu để nhận nhiều mẫu tiếng Việt/Anh;
+  // mỗi dòng lỗi được ghi vào skipped thay vì làm hỏng cả lần nhập.
   const header = dbQuestionImportHeader(rows);
   if (!header) throw new Error('Không tìm thấy hàng tiêu đề câu hỏi. Hãy dùng sheet có cột “Nội dung” hoặc “Câu hỏi”.');
   const headerIndex = header.index;
@@ -1334,6 +1344,8 @@ function dbParseQuestionImportRows(rows, lessonId) {
 async function dbReadQuestionImport(file, lessonId) {
   if (!file) throw new Error('Hãy chọn tệp câu hỏi.');
   if (file.size > 20 * 1024 * 1024) throw new Error('Tệp vượt giới hạn 20 MB.');
+  // Chấm điểm các sheet có hàng tiêu đề, ưu tiên sheet có thể nhập dữ liệu/nhận diện trùng,
+  // rồi trả về đúng một sheet để trang xem trước kết quả trước khi ghi.
   const sheets = await readWorkbookSheets(file);
   const candidates = sheets.map((sheet) => ({ sheet, header: dbQuestionImportHeader(sheet.rows) }))
     .filter((candidate) => candidate.header)

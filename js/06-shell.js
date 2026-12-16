@@ -1,6 +1,8 @@
 /* Khung và tùy chọn dùng chung cho giao diện Supabase. */
+/* Tên hàm và dấu hiệu được triển khai bởi DB_ACT; phần giao diện chỉ gửi intent, không xử lý dữ liệu nghiệp vụ. */
 let settingsBuddyOpen = false;
 
+/* Đồng bộ trạng thái mở/đóng khung chi tiết Buddy và thuộc tính aria của nút kích hoạt. */
 function toggleBuddySettings(button) {
   settingsBuddyOpen = !settingsBuddyOpen;
   button.setAttribute('aria-expanded', String(settingsBuddyOpen));
@@ -8,6 +10,7 @@ function toggleBuddySettings(button) {
   if (panel) panel.hidden = !settingsBuddyOpen;
 }
 
+/* Đăng xuất chủ động: xóa trạng thái giao diện và phiên bộ nhớ trước, sau đó yêu cầu Supabase kết thúc token. */
 function logout() {
   logged = false;
   role = 'T';
@@ -23,11 +26,13 @@ function logout() {
   render();
 }
 
+/* Chuyển chế độ thanh bên và vẽ lại toàn giao diện để CSS/layout phản ánh trạng thái mới. */
 function toggleSidebar() {
   sidebarCollapsed = !sidebarCollapsed;
   render();
 }
 
+/* Chỉ dựng HTML các tùy chọn; các thao tác lưu dữ liệu được dispatch qua DB_ACT. */
 function settingsPanel(database, learningSettings, includeLearning = true) {
   const dark = THEME === 'dark';
   const buddyAvailable = database && (dbIsTeacher() || dbIsStudent() || dbIsAdmin());
@@ -92,6 +97,7 @@ function settingsPanel(database, learningSettings, includeLearning = true) {
   </section>${includeLearning && database && dbIsTeacher() ? learningSettingsPanel(learningSettings) : ''}`;
 }
 
+/* Chuyển cấu hình khóa học sang phần trăm để hiển thị và giữ các ngưỡng riêng trong dữ liệu thập phân. */
 function learningSettingsPanel(settings) {
   const c = dbClass(), cfg = settings || DB_LEARNING_DEFAULTS;
   const percent = (value, fallback) => Math.round(Number(value ?? fallback) * 100);

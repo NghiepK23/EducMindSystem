@@ -1,3 +1,7 @@
+/* EducMind · js/db/15-admin.js
+   Giao diện quản trị: tài khoản, lớp học, thông báo, phản hồi, nhật ký, danh mục
+   và AI Control Center. Các thay đổi nhạy cảm luôn được thực hiện qua EducMindDB. */
+
 let DB_ADMIN_OVERVIEW_PERIOD = '7d';
 const DB_ADMIN_DISCLOSURE_STATE = new Map();
 document.addEventListener('toggle', (event) => {
@@ -250,6 +254,8 @@ DB_ACT.adminOverviewPeriod = (el) => {
   render();
 };
 
+/* Phản hồi quản trị: tải bản ghi trước, sau đó ký URL các tệp theo lô; lỗi ký URL
+   được giữ trên từng attachment để trang vẫn hiển thị được danh sách. */
 DB_PAGES.adminFeedback = {
   title: 'Gợi ý và phản hồi',
   sub: 'Xem, xem trước tệp đính kèm và quản lý phản hồi từ giáo viên, học sinh.',
@@ -270,6 +276,7 @@ DB_PAGES.adminFeedback = {
   },
 };
 
+/* Danh sách tài khoản dùng chọn người nhận; quản trị viên không nằm trong tập gửi. */
 DB_PAGES.adminNotifications = {
   title: 'Gửi thông báo',
   sub: 'Gửi thông báo đến tất cả người dùng, nhiều tài khoản được chọn hoặc theo vai trò.',
@@ -373,6 +380,7 @@ async function dbAdminRefreshAccountPresence() {
   if (!dbActive() || !dbIsAdmin() || DB.page !== 'adminAccounts' || document.visibilityState === 'hidden') return;
   try {
     const onlineUserIds = await dbCall(EducMindDB.adminListOnlineAccountIds());
+    // Chỉ áp dụng kết quả nếu trang/vai trò còn đúng sau khi yêu cầu bất đồng bộ hoàn tất.
     if (dbActive() && dbIsAdmin() && DB.page === 'adminAccounts') dbAdminApplyAccountPresence(onlineUserIds);
   } catch (error) {
     if (!dbActive() || !dbIsAdmin() || DB.page !== 'adminAccounts') return;
@@ -391,6 +399,8 @@ function dbAdminStopAccountPresencePolling() {
   }
 }
 
+/* Danh sách tài khoản ghép với trạng thái phiên trực tuyến; polling chỉ chạy khi trang
+   đang hoạt động và được dừng trong leave() để không phát sinh truy vấn nền thừa. */
 DB_PAGES.adminAccounts = {
   title: 'Tài khoản',
   sub: 'Quản lý vai trò và trạng thái tài khoản.',
@@ -471,6 +481,8 @@ DB_PAGES.adminAccounts = {
   },
 };
 
+/* Quản lý lớp tải thông tin toàn hệ thống cho quản trị viên; cập nhật trạng thái khóa,
+   chuyển chủ sở hữu và xóa được ủy quyền cho API quản trị phía máy chủ. */
 DB_PAGES.adminClasses = {
   title: 'Lớp học',
   sub: 'Xem và theo dõi lớp học toàn hệ thống.',
@@ -1535,6 +1547,8 @@ DB_ACT.adminRestoreLog = (el) => dbConfirm(
     await dbReload();
   });
 
+/* Nhật ký chỉ đọc theo thứ tự mới nhất và chặn khôi phục lại cùng một sự kiện đã có
+   bản ghi RESTORE_ADMIN_ACTION tương ứng. */
 DB_PAGES.adminLogs = {
   title: 'Nhật ký',
   sub: 'Theo dõi các thao tác quản trị đã thực hiện.',
@@ -1572,6 +1586,8 @@ DB_PAGES.adminLogs = {
   },
 };
 
+/* Governance xác thực cấu trúc payload trước khi dựng giao diện; chỉ tải số liệu phản hồi
+   và chính sách khi backend xác nhận tài khoản có quyền quản lý AI. */
 DB_PAGES.adminAiGovernance = {
   title:'AI Control Center',
   sub:'Quản lý chính sách Buddy, lịch sử cấu hình và số liệu sử dụng đã tối thiểu hóa.',

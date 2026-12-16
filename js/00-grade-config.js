@@ -4,10 +4,12 @@ let EDUCMIND_CLASS_CATALOG = EDUCMIND_GRADE_CATALOG.flatMap((grade) =>
   Array.from({ length: 5 }, (_, index) => `${grade}A${index + 1}`),
 );
 
+/* Trả về bản sao danh sách khối để màn hình không thể thay trực tiếp cấu hình toàn cục. */
 function educmindGradeValues() {
   return [...EDUCMIND_GRADE_CATALOG];
 }
 
+/* Tạo chuỗi <option> cho khối; giá trị đang chọn được khôi phục theo mã khối. */
 function educmindGradeOptions(selected) {
   const selectedGrade = selected == null ? null : Number(selected);
   return educmindGradeValues()
@@ -19,6 +21,7 @@ function educmindGradeIsValid(grade) {
   return Number.isInteger(grade) && EDUCMIND_GRADE_CATALOG.includes(grade);
 }
 
+/* Chỉ trả danh sách lớp thuộc khối hợp lệ trong danh mục hiện hành. */
 function educmindClassNamesForGrade(grade) {
   if (!educmindGradeIsValid(grade)) return [];
   return EDUCMIND_CLASS_CATALOG.filter((name) => educmindClassGradeNumber(name) === grade);

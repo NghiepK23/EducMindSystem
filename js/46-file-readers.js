@@ -5,6 +5,7 @@
 const colIdx=ref=>{const m=/^([A-Z]+)/.exec(String(ref||''));if(!m)return 0;let n=0;for(const ch of m[1])n=n*26+(ch.charCodeAt(0)-64);return n-1};
 const xdec=s=>String(s==null?'':s).replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(m,d)=>String.fromCharCode(+d)).replace(/&amp;/g,'&');
 const xjoin=(s,preserveBreaks=false)=>{const src=String(s==null?'':s),joined=src.split(/<\/(?:[\w.-]+:)?p>|<(?:[\w.-]+:)?br\s*\/?>|<(?:[\w.-]+:)?tab\s*\/?>/).map(seg=>{let t='';seg.replace(/<(?:[\w.-]+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w.-]+:)?t>/g,(m,g)=>{t+=g;return m});return xdec(t).trim()}).filter(Boolean).join(preserveBreaks?'\n':' ');return preserveBreaks?joined.replace(/[ \t]+/g,' ').replace(/\n[ \t]*/g,'\n').trim():joined.replace(/\s+/g,' ').trim()};
+/* DEFLATE raw ưu tiên API DecompressionStream của trình duyệt; inflateJs là fallback nội bộ. */
 async function inflateRaw(u8){
   if(typeof DecompressionStream!=='undefined'&&typeof Response!=='undefined'&&typeof Blob==='function'&&Blob.prototype.stream){
     try{const ab=await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();return new Uint8Array(ab)}catch(e){}
@@ -88,6 +89,7 @@ async function unzipBuf(buf){
   if(!out.size)throw new Error('Tệp Office không có phần dữ liệu nào đọc được.');
   return out;
 }
+/* CSV hỗ trợ dấu phẩy/chấm phẩy/tab và trích xuất ô nằm trong dấu nháy kép. */
 function csvRows(text){
   const s=String(text).replace(/^\ufeff/,''),first=(s.split(/\r?\n/)[0]||'');
   const d=first.indexOf(',')>=0?',':(first.indexOf(';')>=0?';':(first.indexOf('\t')>=0?'\t':','));
@@ -143,6 +145,7 @@ function xlsxSheets(z){
       rows.push(cells);return m});
     return {name,rows}});
 }
+/* DOCX fallback chỉ đọc bảng đầu tiên theo format import, không dùng để xem toàn bộ tài liệu. */
 function docxRows(z){
   const d=z.get('word/document.xml');if(!d)throw new Error('Tệp Word không đúng định dạng .docx.');
   let x=new TextDecoder().decode(d),rows=[];
@@ -155,6 +158,7 @@ function docxRows(z){
   if(!rows.length)throw new Error('Tệp Word cần chứa một bảng theo đúng các cột mẫu.');
   return rows;
 }
+/* API đọc bảng: ưu tiên thư viện CDN (XLSX/mammoth), fallback ZIP/XML khi offline. */
 async function readWorkbookSheets(f){
   const ext=(f.name.split('.').pop()||'').toLowerCase(),buf=await f.arrayBuffer();
   if(ext==='xlsx'||ext==='xlsm'||ext==='xls'||ext==='csv'){
@@ -177,6 +181,7 @@ async function readWorkbookSheets(f){
   }
   throw new Error('Chỉ nhận tệp .xlsx, .xls, .csv hoặc .docx.');
 }
+/* Trả trang tính đầu tiên dưới dạng mảng dòng để các form nhập liệu hiện có có thể dùng chung. */
 async function readRows(f){
   const sheets=await readWorkbookSheets(f);
   if(!sheets.length)throw new Error('Tệp không có trang tính nào để đọc.');
@@ -201,6 +206,7 @@ let resourceTesseractPromise=null;
 let resourceFfmpegPromise=null;
 let resourceAsrPromise=null;
 let resourceMediaQueue=Promise.resolve();
+/* Xác định định dạng có thể trích xuất thành chunk cho Buddy trước khi tải hoặc lưu tài liệu. */
 function dbResourceIndexSupported(name,mime=''){
   const ext=(String(name||'').split('.').pop()||'').toLowerCase();
   return [  'pptx','docx','xlsx','xlsm','xls','csv','pdf','html','htm',...RESOURCE_RASTER_EXTENSIONS,
@@ -220,6 +226,7 @@ function resourceCleanText(value){
   return String(value||'').replace(/\u0000/g,'').replace(/\r\n?/g,'\n')
     .replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
 }
+/* Chia văn bản theo cửa sổ 1300 ký tự với chồng lấp 120; bỏ dấu để tạo search_text phụ. */
 function resourceChunks(sections){
   const chunks=[];
   let total=0;
@@ -255,6 +262,7 @@ function resourceChunks(sections){
 function resourcePlainText(file){
   return file.text().then(text=>[{locator:'',text}]);
 }
+/* Spreadsheet biến từng ô thành dòng có cột ngăn cách để giữ cấu trúc trang tính dễ tìm. */
 async function resourceSpreadsheetSections(file){
   const sheets=await readWorkbookSheets(file);
   return sheets.map(sheet=>({
@@ -263,6 +271,7 @@ async function resourceSpreadsheetSections(file){
       .filter(Boolean).join('\n'),
   }));
 }
+/* DOCX lấy văn bản đoạn và OCR tối đa các hình nhúng theo locator hình trong tài liệu. */
 async function resourceDocxSections(file,onProgress){
   const zip=await unzipBuf(await file.arrayBuffer());
   const document=zip.get('word/document.xml');
@@ -284,6 +293,7 @@ async function resourceDocxSections(file,onProgress){
   });
   return sections;
 }
+/* PPTX gom nội dung theo slide; hình ảnh nhúng được OCR và gắn chung với slide nguồn. */
 async function resourcePptxSections(file,onProgress){
   const zip=await unzipBuf(await file.arrayBuffer());
   const slides=[...zip.keys()].filter(path=>/^ppt\/slides\/slide\d+\.xml$/.test(path))
@@ -421,6 +431,7 @@ async function resourceHtmlSections(file){
   const body=resourceCleanText(doc.body?.innerText||doc.body?.textContent||'');
   return [{locator:'Trang HTML',text:[title,body].filter(Boolean).join('\n')}];
 }
+/* PDF trích text từng trang; trang scan ít chữ sẽ được OCR với giới hạn số trang. */
 async function resourcePdfSections(file,onProgress){
   if(!globalThis.pdfjsLib){
     await new Promise((resolve,reject)=>{
@@ -507,6 +518,7 @@ function resourceEnforceVideoFrameLimit(frameCount,duration){
   if(duration==null&&frameCount>RESOURCE_MEDIA_MAX_FRAMES)
     throw resourceReadError('CONTENT_LIMIT','Video vượt quá giới hạn 10 phút để lập chỉ mục.');
 }
+/* Định dạng timestamp mm:ss hoặc hh:mm:ss để gắn thời điểm vào lời thoại. */
 function resourceFormatTimestamp(seconds){
   if(!Number.isFinite(seconds))return '';
   const total=Math.max(0,Math.floor(seconds));
@@ -540,6 +552,7 @@ function resourceFfmpegWorkerSource(source,packageBase){
     throw resourceReadError('EXTRACTION_FAILED','Không thể khởi tạo worker giải mã media cục bộ.');
   return rewritten;
 }
+/* Tải cache trong phiên FFmpeg và WASM một lần; worker được ghi lại thành blob URL để chạy worker. */
 async function resourceLoadFfmpeg(onProgress){
   if(!resourceFfmpegPromise){
     resourceFfmpegPromise=(async()=>{
@@ -578,6 +591,7 @@ async function resourceLoadFfmpeg(onProgress){
   }
   return resourceFfmpegPromise;
 }
+/* Tải mô hình Whisper Vietnamese quantized một lần và tái sử dụng pipeline ASR cho mọi media. */
 async function resourceLoadAsr(onProgress,progressStart=0.4,progressEnd=0.65){
   if(!resourceAsrPromise){
     resourceAsrPromise=(async()=>{
@@ -751,6 +765,7 @@ async function resourceMediaSectionsNow(file,isVideo,onProgress){
     resourceFfmpegPromise=null;
   }
 }
+/* resourceMediaQueue tuần tự hóa video/âm thanh để một tệp không phải chờ nhiều tác vụ FFmpeg nặng cùng lúc. */
 async function resourceMediaSections(file,isVideo,onProgress){
   const previous=resourceMediaQueue;
   let release;
@@ -762,6 +777,7 @@ async function resourceMediaSections(file,isVideo,onProgress){
     release();
   }
 }
+/* Dispatch theo phần mở rộng/MIME rồi chuẩn hóa kết quả thành danh sách section {locator,text}. */
 async function resourceExtractSections(file,onProgress){
   const name=String(file?.name||'');
   const ext=(name.split('.').pop()||'').toLowerCase();
@@ -782,6 +798,7 @@ async function resourceExtractSections(file,onProgress){
   resourceReport(onProgress,'Đã trích xuất xong; đang chuẩn bị lưu nội dung…',0.92);
   return sections;
 }
+/* Pipeline lập chỉ mục: trích section → chunk → SHA-256 để máy chủ bỏ qua chunk trùng hoặc thay đổi. */
 async function dbExtractResourceContent(file,onProgress){
   const sections=await resourceExtractSections(file,onProgress);
   const chunks=resourceChunks(sections);
@@ -789,6 +806,7 @@ async function dbExtractResourceContent(file,onProgress){
   const contentHash=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
   return {chunks,contentHash};
 }
+/* Xem trước theo định dạng: spreadsheet đọc ô, DOCX chuyển HTML, còn lại trích text/slide. */
 async function dbReadResourcePreview(file,onProgress){
   if(file.size>50*1048576)throw resourceReadError('CONTENT_LIMIT','Tệp vượt quá giới hạn 50 MB.');
   const ext=(String(file.name||'').split('.').pop()||'').toLowerCase();
@@ -807,6 +825,7 @@ function dbResourceIndexErrorCode(error){
   return ['UNSUPPORTED_FORMAT','EMPTY_CONTENT','CONTENT_LIMIT','EXTRACTION_FAILED',
     'EMBEDDING_FAILED','EMBEDDING_UNAVAILABLE'].includes(code) ? code : 'EXTRACTION_FAILED';
 }
+/* Tải tệp nếu cần, trích/chunk/hash rồi gửi RPC lập chỉ mục; mỗi tài nguyên dùng chính file_name/mime hiện tại. */
 async function dbIndexResourceContent(resource,file=null,onProgress=null){
   if(!file){
     if(typeof onProgress==='function')onProgress('Đang tải tệp gốc từ Supabase…',3);

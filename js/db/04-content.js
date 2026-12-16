@@ -4,6 +4,8 @@
 /* Nạp cây nội dung của lớp đang chọn. Dùng chung cho nhiều trang (bài tập, câu hỏi, đánh giá) để hiện tên bài học / mục tiêu. */
 async function dbLoadContent() {
   if (!DB.course) return { topics: [], lessons: [], objectives: [], resources: [] };
+  // Chỉ giữ bài học thuộc chủ đề còn tồn tại, rồi nạp mục tiêu theo tập lesson hợp lệ.
+  // Giáo viên đồng thời nhận trạng thái lập chỉ mục tệp Buddy; học sinh không cần dữ liệu đó.
   const [topics, lessons, resources] = await Promise.all([dbCall(EducMindDB.listTopics(DB.course.id)), dbCall(EducMindDB.listLessons(DB.course.id)), dbCall(EducMindDB.listResources(DB.course.id))]);
   const topicIds = new Set(topics.map((t) => t.id));
   const live = lessons.filter((l) => topicIds.has(l.topic_id));
@@ -28,6 +30,7 @@ async function dbLoadStudentLessonUnlockStates() {
     return Object.fromEntries(rows.map((row) => [row.lesson_id, row]));
   } catch (e) {
     const raw = String(e.raw && e.raw.message || e.message || '');
+    // Chuyển lỗi thiếu RPC/schema thành hướng dẫn migration cụ thể; không che các lỗi khác.
     if (/student_course_lesson_unlock_states/i.test(raw) && /(?:could not find the function|schema cache)/i.test(raw)) {
       throw new Error("Cơ sở dữ liệu chưa có hàm mở bài học cho học sinh. Hãy áp dụng migration 20261207100000_unlock_lessons_from_assignment_results.sql trong Supabase rồi tải lại trang. Nếu migration đã áp dụng, chạy lệnh SQL NOTIFY pgrst, 'reload schema';");
     }
@@ -84,6 +87,8 @@ async function dbSyncLinks(current, wanted, add, remove) {
 }
 
 /* ===== Giáo viên: Thư mục học tập ===== */
+/* Dữ liệu chủ đề/bài học ở đây là cây nội dung; view tiếp tục con trỏ URL (topicId, lessonId)
+   để mở đúng chủ đề hoặc bài học thay vì yêu cầu nạp lại toàn bộ cây. */
 DB_PAGES.content = {
   title: 'Thư mục học tập',
   sub: 'Quản lý nội dung theo Chủ đề → Bài học → Mục tiêu và tài liệu.',
@@ -473,6 +478,8 @@ function dbContentSortChildren(scope) {
   return [...scope.children].filter((child) => child.hasAttribute('data-sort-item'));
 }
 
+/* Tạo một dải thứ tự tạm không giao nhau với các giá trị hiện có; cần cho rollback
+   an toàn khi các giá trị thứ tự bị trùng trong lúc đổi chỗ nhiều hàng. */
 function dbTemporaryOrders(usedOrders, count) {
   const used = new Set(usedOrders);
   let start = 0;
@@ -502,6 +509,8 @@ async function dbPersistContentOrder(scope, kind, orderedIds) {
   const to = orderedIds.indexOf(movedId);
   if (to < 0) throw new Error('Không tìm thấy mục cần di chuyển.');
 
+  // Đổi thứ tự bằng các cập nhật tuần tự để tránh vi phạm unique constraint ở từng bước.
+  // Nếu bất kỳ lần ghi nào lỗi, phía dưới khôi phục các thứ tự gốc rồi nạp lại từ máy chủ.
   const originalOrders = new Map();
   const usedOrders = new Set();
   for (const item of items) {
@@ -1101,6 +1110,8 @@ DB_PAGES.lessons = {
   sub: 'Các bài học giáo viên đã xuất bản, kèm mức nắm vững của em ở từng mục tiêu.',
   async load() {
     const content = await dbLoadContent();
+    // Kết quả nắm vững hiển thị theo objective_id; trạng thái mở khóa được nạp riêng
+    // để chỉ học sinh áp dụng quy tắc tuần tự của lớp.
     const [mastery, lessonUnlockStates] = await Promise.all([
       dbCallIn(EducMindDB.listMastery, content.objectives.map((o) => o.id)),
       dbLoadStudentLessonUnlockStates(),

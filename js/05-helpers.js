@@ -1,4 +1,5 @@
 /* Hàm trình bày dùng chung cho giao diện Supabase. */
+/* Module này gom danh mục trường học, bộ chọn khối/lớp, mức nắm vững và các hiệu ứng chơi game. */
 let EDUCMIND_SUBJECTS = Object.freeze([
   'Tin học',
   'Toán học',
@@ -20,6 +21,7 @@ let EDUCMIND_CATALOG_REFRESH_TIMER = null;
 let EDUCMIND_CATALOG_LOAD_SEQ = 0;
 const educmindSubjectIsValid = (subject) => EDUCMIND_SUBJECTS.includes(subject);
 
+/* Chuẩn hóa danh mục máy chủ, kiểm tra quan hệ khối-lớp rồi chặn ghi đè nếu dữ liệu không hợp lệ. */
 function educmindApplySchoolCatalog(catalog) {
   const grades = (catalog?.grades || []).map(Number).filter(educmindGradeIsValidCandidate);
   const classes = (catalog?.classes || []).map((item) => typeof item === 'string' ? item : item.name);
@@ -59,6 +61,7 @@ async function educmindRefreshSchoolCatalog() {
   return educmindApplySchoolCatalog(data);
 }
 
+/* Đảm bảo chỉ có một promise tải danh mục; promise đã tồn tại được chia sẻ bởi mọi màn hình gọi cùng lúc. */
 function educmindEnsureSchoolCatalog() {
   if (EDUCMIND_CATALOG_READY) return Promise.resolve(false);
   if (!EDUCMIND_CATALOG_PROMISE) {
@@ -68,6 +71,7 @@ function educmindEnsureSchoolCatalog() {
   return EDUCMIND_CATALOG_PROMISE;
 }
 
+/* Theo dõi danh mục bằng realtime, với poll chậm làm fallback khi kênh realtime chưa đăng ký. */
 function educmindStartSchoolCatalogSync() {
   if (!supabaseClient || EDUCMIND_CATALOG_CHANNEL) return;
   let subscribed = false;
@@ -94,6 +98,7 @@ function educmindStartSchoolCatalogSync() {
   }, 30000);
 }
 
+/* Cập nhật lại mọi select/picker đang tồn tại sau khi danh mục hoặc lớp hiện hành thay đổi. */
 function educmindRefreshSchoolCatalogControls() {
   document.querySelectorAll('[data-school-subject-select]').forEach((subjectSelect) => {
     const selected = EDUCMIND_SUBJECTS.includes(subjectSelect.value) ? subjectSelect.value : '';
@@ -111,6 +116,7 @@ function educmindRefreshSchoolCatalogControls() {
   });
 }
 
+/* Dựng select môn học từ danh mục Supabase; giá trị ngoài danh mục được đưa về lựa chọn trống. */
 function educmindSubjectSelect(id, name, selectedSubject = '', required = false) {
   const selected = educmindSubjectIsValid(selectedSubject) ? selectedSubject : '';
   return `<select id="${h(id)}" name="${h(name)}" data-school-subject-select${required ? ' required' : ''}>
@@ -118,6 +124,7 @@ function educmindSubjectSelect(id, name, selectedSubject = '', required = false)
     ${EDUCMIND_SUBJECTS.map((subject) => `<option value="${h(subject)}"${selected === subject ? ' selected' : ''}>${h(subject)}</option>`).join('')}
   </select>`;
 }
+/* Dựng bộ chọn hai cấp khối/lớp dạng combobox, không cho người dùng nhập mã lớp tự do. */
 function educmindClassPicker(id, name, selectedClass = '', required = false) {
   const selected = educmindClassIsValid(selectedClass) ? selectedClass : '';
   return `<div class="educmind-class-picker" data-class-picker>
@@ -154,6 +161,7 @@ function educmindClassPickerSetOpen(picker, open) {
   trigger.setAttribute('aria-expanded', String(open));
   if (!open) educmindClassPickerSetActive(picker, '');
 }
+/* Click ngoài đóng các menu khác; chọn khối chỉ đổi submenu, chọn lớp phát input/change rồi đóng menu. */
 document.addEventListener('click', (event) => {
   if (!(event.target instanceof Element)) return;
   const trigger = event.target.closest('[data-class-picker-trigger]');
@@ -249,6 +257,7 @@ document.addEventListener('keydown', (event) => {
     buttons[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
   }
 });
+/* Hiển thị phần trăm và phân mức nắm vững: need < need_threshold <= prog < good_threshold <= good. */
 const pct = (value) => Math.round((value || 0) * 100);
 const masteryTierThresholds = () => ({
   need: Number(DB.course?.mastery_need_threshold ?? 0.4),
@@ -271,6 +280,7 @@ const bar = (value, cls, label) => `<div class="bar" role="progressbar" aria-val
 const metric = (icon, label, value, hint) => `<div class="card metric"><span class="mi">${ic(icon, 20)}</span><div><div class="label">${label}</div><strong>${value}</strong><div class="hint">${hint}</div></div></div>`;
 
 const DbAssignmentSfx = (() => {
+  /* SFX tổng hợp bằng Web Audio: giữ một AudioContext/master gain và đặt từng nốt theo timeline của hiệu ứng. */
   let context = null, masterGain = null, suspenseTimer = null;
   function getContext() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -378,6 +388,7 @@ const DbAssignmentSfx = (() => {
 })();
 
 const DbAssignmentMusic = (() => {
+  /* Nhạc nền game dùng preference theo tài khoản; âm thanh tùy chỉnh được tải qua DB và phát qua thẻ <audio>. */
   const tracks = {
     music01: 'assets/sounds/music01.mp3',
     music02: 'assets/sounds/music02.mp3',
@@ -570,6 +581,7 @@ const DbAssignmentMusic = (() => {
     await window.EducMindUserPreferences.set({assignment_track:track});
     selectedTrack = track;
   }
+  /* stopMusicPlayback() tăng playbackRequest để callback phát nhạc cũ không chồng lên lần khởi động mới. */
   function stopMusicPlayback() {
     playing = false;
     playbackRequest++;

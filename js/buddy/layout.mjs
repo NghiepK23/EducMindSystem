@@ -1,4 +1,5 @@
-// Khung tĩnh trong Shadow DOM. Mọi nội dung thay đổi (kể cả tên lớp và tên người dùng) dùng textContent.
+// Khung HTML tĩnh trong Shadow DOM của Buddy.
+// Mọi dữ liệu động (tên lớp, người dùng, tin nhắn) phải được gán bằng textContent hoặc thuộc tính an toàn.
 export const layout = `
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
     <symbol id="pause" viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="3.4"/></symbol>

@@ -59,6 +59,8 @@ DB_PAGES.report = {
     const content = await dbLoadContent();
     const assignments = DB.course ? await dbCall(EducMindDB.listAssignments(DB.course.id)) : [];
     const objIds = content.objectives.map((o) => o.id);
+    // Nạp các nguồn dữ liệu song song; hồ sơ thành viên chỉ lấy cho báo cáo giáo viên,
+    // còn học sinh dùng hồ sơ của chính phiên đăng nhập.
     const [submissions, mastery, gaps, evidence, roster] = await Promise.all([
       dbCallIn(EducMindDB.listSubmissions, assignments.map((a) => a.id)),
       dbCallIn(EducMindDB.listMastery, objIds), dbCallIn(EducMindDB.listGaps, objIds), dbCallIn(EducMindDB.listEvidence, objIds),
@@ -88,6 +90,8 @@ DB_ACT.selectReportTab = (el) => {
 };
 
 /* ---- tính số liệu báo cáo ---- */
+/* Một chế độ stuId = null tổng hợp toàn bộ học sinh; khi stuId được chọn,
+   mọi mảng bài nộp, mức nắm vững, lỗ hổng và bằng chứng đều bị lọc cùng một học sinh. */
 function dbReportData(d, stuId) {
   const pick = (rows) => (stuId ? rows.filter((x) => x.student_id === stuId) : rows);
   const subs = pick(d.submissions), mast = pick(d.mastery), gaps = pick(d.gaps), evs = pick(d.evidence);
@@ -113,6 +117,8 @@ function dbRepNums(d, id) {
   const n = {
     r, submitted: r.subs.length, totalAsg: r.assignments.length, correct, evaluated,
     evaluatedAssignments,
+    // Tỉ lệ câu đúng lấy tổng câu đúng / tổng câu đã đánh giá (không phải trung bình tỉ lệ từng bài);
+    // bài chưa chấm không làm mẫu số tăng.
     asgAvg: evaluated ? correct / evaluated * 100 : null,
     masteryAvg: r.mast.length ? dbMean(r.mast.map((m) => Number(m.mastery_score))) : null,
     mastered: r.mast.filter((m) => Number(m.mastery_score) >= DB_REPORT_CFG.masteryOk).length, objTotal: r.objectives.length,
@@ -193,6 +199,8 @@ function dbReportDetail(r) {
 /* Thống kê toàn lớp (chỉ giáo viên). */
 function dbRepClassStats(d) {
   const per = d.members.map((m) => ({ id: m.student_id, name: dbRepName(d, m.student_id), n: dbRepNums(d, m.student_id) }));
+  // Tỉ lệ đúng của lớp là trung bình có trọng số theo số câu đã chấm; mastery là
+  // trung bình các giá trị học sinh có dữ liệu, không tính học sinh/mục tiêu rỗng là 0.
   const avg = (f) => { const a = per.map(f).filter((x) => x != null); return a.length ? dbMean(a) : null; };
   const withData = per.filter((p) => p.n.overall != null);
   const totalAsg = d.assignments.length, totalSub = per.reduce((s, p) => s + p.n.submitted, 0);
@@ -269,6 +277,7 @@ function dbReportExportCtx() {
   const generatedAt = now.toLocaleString('vi-VN');
   const dateLong = `ngày ${now.getDate()} tháng ${now.getMonth() + 1} năm ${now.getFullYear()}`;
   const placeDate = (org.city ? org.city + ', ' : '') + dateLong;
+  // Năm học được quy ước bắt đầu từ tháng 8; trước tháng 8 vẫn thuộc năm học trước.
   const y0 = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;
   const schoolYear = y0 + '–' + (y0 + 1);
   const scope = stuId ? 'Học sinh: ' + name : 'Tổng hợp toàn lớp';
@@ -391,6 +400,7 @@ function dbRepSheetsStudent(d, stuId, noteSheet) {
 }
 
 DB_ACT.reportExcel = () => {
+  // Cùng một context và bộ tính số liệu được dùng cho Excel/Word để nội dung hai định dạng khớp nhau.
   const ctx = dbReportExportCtx(), { d, stuId, name, title, subtitle, metadata, org, teacher, recipients } = ctx;
   const fileBase = dbSafeFileName('bao-cao-tien-do-' + name.replace(/\s+/g, '-').toLowerCase());
   DBTF.exportExcel(dbExportName(fileBase, 'xlsx'), dbReportSheets(d, stuId, ctx), {

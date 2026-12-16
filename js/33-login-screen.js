@@ -9,6 +9,7 @@ let loginAppearanceLoaded=false;
 let loginAppearanceLoading=null;
 let loginAppearanceLegacyMigrated=false;
 let systemAppearanceChannel=null;
+/* Các hàm lấy/trinh bày ảnh nền đăng nhập; cấu hình được quản lý riêng so với ảnh nền màn hình chính. */
 function loginBgValue(){return loginAppearance.background||''}
 function loginCardDarkEnabled(){return loginAppearance.card_theme==='dark'}
 function applyLoginBackground(){
@@ -27,6 +28,7 @@ function applyLoginBackground(){
   el.style.backgroundImage='linear-gradient(135deg,rgba(11,22,40,.10),rgba(11,22,40,.02)),url("'+escaped+'")';
   el.style.backgroundPosition='center,center';el.style.backgroundSize='cover,cover';el.style.backgroundRepeat='no-repeat,no-repeat';
 }
+/* Dữ liệu giao diện chỉ được nhận khi đúng object và card_theme thuộc light/dark; ảnh giới hạn dung lượng. */
 function validLoginAppearance(value){
   return value&&typeof value==='object'&&!Array.isArray(value)
     &&typeof value.background==='string'
@@ -35,12 +37,14 @@ function validLoginAppearance(value){
     &&value.background.length<=6000000
     &&(!value.background||/^(https?:\/\/|data:image\/(jpeg|png|webp|gif);base64,)/i.test(value.background));
 }
+/* Dừng realtime trước khi đăng xuất hoặc chuyển tài khoản để tránh nhận sự kiện của lớp phiên cũ. */
 function stopSystemAppearanceUpdates(){
   if(!systemAppearanceChannel)return;
   const channel=systemAppearanceChannel;
   systemAppearanceChannel=null;
   void supabaseClient.removeChannel(channel).catch(error=>console.error('Không thể dừng đồng bộ giao diện hệ thống:',error));
 }
+/* Đăng ký realtime cho sự kiện đổi giao diện hệ thống; admin thay đổi sẽ kích hoạt refresh của mọi tài khoản. */
 function startSystemAppearanceUpdates(){
   stopSystemAppearanceUpdates();
   if(!dbActive()||!supabaseClient)return;
@@ -54,6 +58,7 @@ function startSystemAppearanceUpdates(){
       }
     });
 }
+/* Tải lại preference và cả cấu hình đăng nhập khi hệ thống phát realtime thay đổi giao diện. */
 async function refreshSystemAppearance(){
   try{
     await window.EducMindUserPreferences.refresh();
@@ -84,6 +89,7 @@ function applyFirstLoginAppearance(){
   screen.style.backgroundSize='cover,cover';
   screen.style.backgroundRepeat='no-repeat,no-repeat';
 }
+/* Chuyển lựa chọn giao diện cũ trong localStorage sang server một lần, sau đó xóa khóa cũ. */
 async function migrateLegacyLoginAppearance(){
   if(loginAppearanceLegacyMigrated||!dbIsAdmin())return;
   let background=null,cardTheme=null;
@@ -109,6 +115,7 @@ async function migrateLegacyLoginAppearance(){
   }
   loginAppearanceLegacyMigrated=true;
 }
+/* Tải/làm mới cấu hình đăng nhập dùng chung; cộng gộp một promise để nhiều render không gọi trùng. */
 async function loadLoginAppearance({migrateLegacy=false,refresh=false}={}){
   if(loginAppearanceLoading){
     await loginAppearanceLoading;
@@ -129,6 +136,7 @@ async function loadLoginAppearance({migrateLegacy=false,refresh=false}={}){
   return loginAppearance;
 }
 function loginBgStatus(message,id='login-bg-status'){const el=document.getElementById(id);if(el)el.textContent=message}
+/* Điều khiển popup ảnh nền đăng nhập dành cho admin. */
 function toggleLoginBgPanel(){
   const panel=document.getElementById('login-bg-panel'),btn=document.getElementById('login-bg-trigger');if(!panel)return;
   authBgOpen=!authBgOpen;panel.hidden=!authBgOpen;if(btn)btn.setAttribute('aria-expanded',String(authBgOpen));
@@ -150,6 +158,7 @@ document.addEventListener('keydown',(event)=>{
   if(authBgOpen)closeLoginBgPanel();
   if(layer4BgOpen)closeLayer4BgPanel();
 });
+/* Lưu cấu hình toàn hệ thống và áp dụng ngay cho tài khoản admin đang xem. */
 async function saveLoginAppearance(background,cardTheme=loginAppearance.card_theme){
   if(!dbIsAdmin())throw new Error('Chỉ quản trị viên mới có thể thay đổi giao diện mặc định toàn hệ thống.');
   const saved=await dbCall(EducMindDB.loginAppearanceSet(background,cardTheme));
@@ -174,6 +183,7 @@ async function storeLoginBackground(value){
     return false;
   }
 }
+/* Chuẩn hóa URL Pexels/Unsplash; Pexels mã trang được đổi sang URL ảnh CDN trực tiếp. */
 function loginBgImageUrl(raw){
   const u=new URL(raw),host=u.hostname.toLowerCase();if(!['http:','https:'].includes(u.protocol))throw new Error('protocol');
   if((host==='pexels.com'||host.endsWith('.pexels.com'))&&!host.startsWith('images.')){
@@ -192,6 +202,7 @@ function applyLoginBgUrl(){
   probe.onerror=()=>loginBgStatus('Không tải được ảnh từ liên kết này (có thể đây là trang web, không phải ảnh, hoặc bản xem trước đang chặn mạng). Hãy dùng địa chỉ ảnh trực tiếp hoặc tải ảnh về rồi chọn “Tải ảnh lên”.');
   probe.src=url;
 }
+/* Nén ảnh nền đăng nhập xuống tối đa 1920×1200 và lưu dạng JPEG base64. */
 function uploadLoginBg(file){
   if(!file)return;
   if(!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)){loginBgStatus('Hãy chọn ảnh PNG, JPG, WEBP hoặc GIF.');return}
@@ -271,6 +282,7 @@ function loginAppearanceControls(){
     </div>
   </div>`;
 }
+/* Dựng cây màn hình xác thực theo authMode, đồng thời khôi phục giá trị đang nhập trên mỗi lần render. */
 function authHtml(){
   document.title='Đăng nhập | EducMind';
   const logo=brandLogoHtml();
@@ -350,6 +362,7 @@ function layer4BackgroundFileError(code){
     process:'Không thể xử lý ảnh này. Hãy thử PNG, JPG hoặc WEBP khác.',
   })[code]||'Không thể xử lý ảnh này.';
 }
+/* Xử lý ảnh nền cá nhân với giới hạn 15 MB và giảm kích thước tối đa 1920×1200. */
 function processLayer4BackgroundFile(file,onSuccess,onError){
   if(!file)return;
   if(!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)){onError('type');return}
@@ -400,6 +413,7 @@ function layer4BackgroundControls(){
     </section>
   </div>`;
 }
+/* Ưu tiên ảnh cá nhân; nếu trống thì dùng mặc định toàn hệ thống, cuối cùng dùng ảnh background.png. */
 function applyLayer4Background({systemDefault=false}={}){
   const appRoot=document.getElementById('app');
   if(!appRoot)return;

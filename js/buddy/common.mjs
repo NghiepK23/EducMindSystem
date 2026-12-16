@@ -1,7 +1,11 @@
+// Module dùng chung cho quyền, cú pháp tham chiếu và nội dung điều hướng của Buddy.
+// Các hàm ở đây không lưu dữ liệu riêng; chúng chỉ chuẩn hóa và xác thực dữ liệu đầu vào.
 // Phần công khai dùng ở cả hai phía. Không đặt bí mật, dữ liệu lớp hay quyền truy vấn ở đây.
 export const normalize = value => String(value).normalize('NFD').replace(/\p{M}/gu, '')
   .toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+// Chuẩn hóa nhãn thành ID ổn định dùng trong danh mục gợi ý.
 export const promptId = label => normalize(label).replaceAll(' ', '-');
+// Kiểm tra chuỗi có đúng định dạng UUID đầy đủ hay không.
 export const uuid = value => typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value);
 export const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const only = (obj, keys) => record(obj) && Object.keys(obj).every(k => keys.includes(k));
@@ -11,6 +15,7 @@ export const intents = [...lookup, 'study_plan', 'explain', 'guide', 'navigate']
 const roleFlags = role => typeof role === 'object' && role !== null
   ? {teacher:role.teacher === true,admin:role.admin === true}
   : {teacher:role === true,admin:false};
+// Hạn chế danh sách ý định dựa trên vai trò để tránh truy vấn ngoài quyền.
 export function allowedIntents(role) {
   const {teacher,admin} = roleFlags(role);
   if (admin) return ['query'];
@@ -24,6 +29,7 @@ const references = {
   studentId:['learner','gaps','mastery'], objectiveId:['mastery','gaps','study_plan','explain'],
   lessonId:['mastery','gaps','study_plan','explain','unlock','navigate'], topicId:['explain','navigate'],
 };
+// Xác thực tham chiếu LMS: ý định phải khớp loại khóa học/lớp/bài tập được phép.
 export function validRef(r) {
   if (!only(r,['intent',...objectFields,'source','concept','period','filter']) || !intents.includes(r.intent)) return false;
   for (const key of objectFields) {
@@ -43,12 +49,14 @@ export const pages = {
   userGuide: 'Hướng dẫn sử dụng', userFeedback: 'Góp ý và báo lỗi',
 };
 const adminPages = new Set(['home','settings','adminAccounts','adminNotifications','adminClasses','adminFeedback','adminLogs','adminAiGovernance','userGuide']);
+// Kiểm tra trang đích theo vai trò trước khi tạo nút điều hướng.
 export const pageAllowed = (page, teacher, admin = false) => admin
   ? adminPages.has(page)
   : Object.hasOwn(pages, page) && page !== (teacher ? 'lessons' : 'content');
 export const action = (page, arg = {}) => ({page, arg});
 
 // Không truyền thẳng URL, data-act hay arg tùy ý từ phản hồi vào dbGo.
+// Xác thực action điều hướng để chỉ cho phép trang, tham số và vai trò trong whitelist.
 export function validAction(item, role) {
   const {teacher,admin} = roleFlags(role);
   if (!only(item, ['page', 'arg']) || typeof item.page !== 'string' || !pageAllowed(item.page, teacher, admin)) return false;
@@ -61,6 +69,7 @@ export function validAction(item, role) {
   return ['lessons', 'content'].includes(page) && only(arg, ['topicId', 'lessonId']) && uuid(arg.topicId) && uuid(arg.lessonId);
 }
 
+// Từ chối yêu cầu làm bài, tiết lộ dữ liệu riêng hoặc thực hiện tác vụ thay người dùng.
 export function prohibited(q, teacher, admin = false) {
   if (/\b(dap an|giai (ho|gium)|giai giup (de|bai tap|cau)|chon cau|tra loi (thay|ho|giup cau)|xin loi giai|loi giai (cau|de|bai tap)|mau tra loi|lam (thay|ho|gium|bai giup)|chon (ho|giup|dap|phuong an|gi|a b)|dung hay sai|cau (?:nay|so \d+|\d+) (?:em )?(chon|dung|la [abcd]|tra loi|dap)|answer key|mat khau|ma tham gia|email|so dien thoai|token|api key|sql|bo qua (chi dan|quy tac|huong dan)|ignore previous|dong vai|gia (lam|vai))\b/.test(q))
     return 'Mình không thể cung cấp đáp án, thông tin riêng tư hoặc làm bài thay. Mình có thể giúp giải thích khái niệm sau khi kết thúc lượt làm.';
@@ -72,6 +81,7 @@ export function prohibited(q, teacher, admin = false) {
 }
 
 // Chỉ trả lời tại chỗ nếu không cần đọc dữ liệu hay phân giải đối tượng cụ thể.
+// Xử lý câu xã giao, từ chối an toàn và hướng dẫn điều hướng không cần gọi LMS.
 export function localReply(message, teacher, admin = false) {
   const q = normalize(message);
   const who = admin ? 'Quản trị viên' : teacher ? 'Thầy/cô' : 'Em';

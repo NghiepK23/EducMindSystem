@@ -1,4 +1,5 @@
-/* Chọn màn hình xác thực hoặc giao diện dữ liệu Supabase. */
+/* Điểm vẽ giao diện chung: kiểm tra phiên trước rồi chọn lần lượt màn hình thiết lập đầu tiên, dữ liệu hoặc đăng nhập.
+   Cần giữ focusId sau khi DOM được vẽ lại để phím điều hướng không bị rơi về body. */
 function render() {
   authGuard();
   try {

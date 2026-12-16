@@ -1,5 +1,6 @@
-/* EducMind · Cầu nối Buddy. data-enabled mirrors the current account preference.
-   The interface toggle never grants access; buddy-chat/access must approve it. */
+/* EducMind · js/db/18-buddy.js
+   Cầu nối EducMind Buddy: quản lý tùy chọn theo tài khoản, danh xưng, quyền truy cập,
+   hội thoại và giao diện nổi. data-enabled chỉ phản ánh tùy chọn; quyền truy cập vẫn do Buddy xác thực. */
 (() => {
   const host = document.getElementById('buddy-host');
   if (!host) return;
@@ -35,6 +36,7 @@
     if (enabledPreferenceLoaded) return true;
     if (enabledPreferenceLoading) return false;
 
+    // request là mã thế hệ: khi đổi tài khoản, phản hồi cũ không được ghi vào trạng thái mới.
     const request = ++preferenceRequest;
     enabledPreferenceLoading = (async () => {
       try {
@@ -43,6 +45,8 @@
           throw new Error('Dữ liệu cài đặt Buddy không đúng định dạng.');
         }
         if (!preference.configured) {
+          // Chỉ chuyển thiết lập localStorage cũ khi máy chủ báo chưa cấu hình;
+          // sau khi đồng bộ, bỏ khóa cũ để tài khoản là nguồn dữ liệu duy nhất.
           let legacyPreference = null;
           try {
             const saved = localStorage.getItem(preferenceKey(userId));
@@ -111,6 +115,8 @@
     }
     if (enabled) {
       try {
+        // Kiểm tra chính sách máy chủ trước khi lưu trạng thái bật; toggle giao diện
+        // không cấp quyền Buddy và không thay thế grant gắn với ngữ cảnh hiện tại.
         const requestId = crypto.randomUUID();
         const grant = await EducMindDB.buddyChat('access',{
           version:1,
@@ -185,6 +191,7 @@
     const base = {user:DB.me.id,teacher,...profile,dark:THEME === 'dark',blocked:!!DB.dialog};
     if (!classroom || !course || dbTeacherSetupRequired()) return {...base,context:null};
     if (course.class_id !== classroom.id) return null;
+    // Chỉ gửi ngữ cảnh tối thiểu của trang; dữ liệu bài học/bài nộp không được đưa vào snapshot.
     const page = DB.page, data = DB.data, arg = DB.arg || {};
     const context = {classId:classroom.id,courseId:course.id,page,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone};
     let objectLabel = '', locked = false;
@@ -305,6 +312,8 @@
     checking = controller;
     try {
       const requestId = crypto.randomUUID();
+      // Grant có requestId/context ràng buộc với trạng thái vừa chụp; bỏ kết quả nếu
+      // người dùng đổi lớp/trang hoặc hủy attach trong lúc server phản hồi.
       const grant = await EducMindDB.buddyChat('access',{version:1,requestId,context:state.context},controller.signal);
       if (checking !== controller || controller.signal.aborted) return;
       if (grant?.requestId !== requestId || grant?.version !== 1 || !grant.enabled) throw new Error('ACCESS_DENIED');

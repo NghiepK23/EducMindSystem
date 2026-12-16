@@ -3,6 +3,8 @@
 
 let DB_CLASSES_TAB = 'list';
 
+/* Trang lớp không phụ thuộc lớp đang chọn: tải danh sách, thành viên, lời mời và khóa học
+   rồi mỗi vai trò nhận phần dữ liệu phù hợp để dựng giao diện riêng. */
 DB_PAGES.classes = {
   noClass: true,
   title: () => (dbIsTeacher() ? 'Lớp học phụ trách' : 'Lớp của em'),

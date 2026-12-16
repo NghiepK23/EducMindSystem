@@ -1,5 +1,6 @@
 /* Trạng thái dùng chung của ứng dụng Supabase. */
 const app = document.getElementById('app');
+/* appReady: khởi động đã hoàn tất nạp tệp; logged/sess là cặp trạng thái phiên đang hoạt động. */
 let appReady = false;
 let logged = false;
 let role = 'T';

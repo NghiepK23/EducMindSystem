@@ -1,3 +1,5 @@
+// Tính toán vị trí kéo/thay đổi kích thước mà không thao tác trực tiếp lên DOM.
+// Di chuyển panel với margin an toàn 22px theo trục ngang và 20px theo trục dọc.
 export function moveBuddyPanel(start,deltaX,deltaY) {
   const left = Math.max(22,Math.min(start.viewportWidth - 22 - start.width,start.left + deltaX));
   const top = Math.max(20,Math.min(start.viewportHeight - 22 - start.height,start.top + deltaY));
@@ -7,6 +9,7 @@ export function moveBuddyPanel(start,deltaX,deltaY) {
   };
 }
 
+// Thay đổi kích thước theo hướng kéo và tính offset để neo panel ở cạnh/tâm hợp lý.
 export function resizeBuddyPanel(start,direction,deltaX,deltaY) {
   const horizontal = direction.includes('e') ? 1 : direction.includes('w') ? -1 : 0;
   const vertical = direction.includes('s') ? 1 : direction.includes('n') ? -1 : 0;

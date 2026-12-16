@@ -1,3 +1,7 @@
+/* EducMind · js/db/17-user-support.js
+   Các trang hỗ trợ của người dùng: gửi góp ý/báo lỗi kèm tệp và hướng dẫn thao tác
+   theo từng vai trò. Tệp được kiểm tra dung lượng, loại MIME rồi tải lên trước khi ghi bản ghi góp ý. */
+
 DB_PAGES.userFeedback = {
   title: 'Góp ý và báo lỗi',
   sub: 'Gửi câu hỏi, đề xuất hoặc báo lỗi trực tiếp đến quản trị viên.',

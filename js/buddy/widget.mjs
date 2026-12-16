@@ -8,7 +8,8 @@ import {actionName, button, el, greetingCopy, icon, messages as errors, nextQues
 import {resourcePreviewKind,resourcePreviewTarget} from './resource-preview.mjs?v=buddy-resource-preview-1';
 import {moveBuddyPanel,resizeBuddyPanel} from './window-resize.mjs?v=buddy-drag-1';
 
-// Một widget cho hai adapter. Đồng bộ lịch sử chỉ qua các RPC được bridge cấp.
+// Điều phối vòng đời widget, trạng thái phiên, lịch sử, gửi tin nhắn và xem trước tài liệu.
+// Một widget cho hai adapter; mọi thao tác lịch sử/LMS đi qua bridge thay vì truy cập dữ liệu trực tiếp.
 export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   const lifetime = new AbortController(), signal = lifetime.signal;
   const shadow = host.shadowRoot || host.attachShadow({mode:'open'});
@@ -81,6 +82,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       && ['created_at','updated_at','expires_at'].every(key =>
         value[key] === null || (typeof value[key] === 'string' && Number.isFinite(Date.parse(value[key])))));
   }
+  // Snapshot trạng thái UI phiên hiện tại để pagehide/pageshow có thể khôi phục an toàn.
   function saveSessionState() {
     clearTimeout(sessionSaveTimer);
     sessionSaveTimer = null;
@@ -126,6 +128,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     clearTimeout(sessionSaveTimer);
     sessionSaveTimer = setTimeout(saveSessionState,120);
   }
+  // Khôi phục snapshot chỉ khi identity trùng ngữ cảnh và mọi trường vượt qua kiểm tra schema.
   function restoreSessionState() {
     const identity = sessionIdentity();
     if (restoredSessionIdentity === identity) return false;
@@ -458,6 +461,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (!content.childElementCount) content.append(el('p','resource-viewer-empty','Không tìm thấy trang tính để xem trước.'));
     matches[0]?.scrollIntoView({block:'start'});
   }
+  // Tải tệp qua bridge/db, bảo vệ bằng request epoch rồi render preview theo MIME/loại tệp.
   async function openResourcePreview(resource,target = null,trigger = null) {
     if (!resource || !uuid(resource.id) || !canInteract() || !scope?.context) return;
     closeResourcePreview(false);
@@ -614,6 +618,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (resourcePickerIndex >= 0 && resourcePickerIndex < visible.length)
       question.setAttribute('aria-activedescendant',`resource-option-${resourcePickerIndex}`);
   }
+  // Tải danh sách tài liệu được lập chỉ mục theo khóa lớp/môn và hủy kết quả cũ nếu ngữ cảnh đổi.
   async function loadResourceSuggestions(key) {
     if (!scope?.context || resourceCacheKey === key && resourceListState !== 'idle') return;
     resourcePickerController?.abort();
@@ -806,6 +811,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (historyOpen) void loadHistory();
     scheduleSessionSave();
   }
+  // Xóa lịch sử cần xác nhận người dùng rồi cập nhật danh sách và hội thoại hiện tại.
   async function deleteHistory(item) {
     if (!canInteract()) return;
     const confirmed = await bridge.confirm?.(
@@ -863,6 +869,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       : items.length ? '' : 'Chưa có cuộc trò chuyện nào trong 10 ngày gần đây.');
     status.hidden = !status.textContent;
   }
+  // Đồng bộ lịch sử máy chủ nhưng giữ lại các mục local chưa lưu thành công.
   async function loadHistory() {
     const user = scope?.user;
     if (historyOwner !== user) {
@@ -935,6 +942,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     log.scrollTop = log.scrollHeight;
     scheduleSessionSave();
   }
+  // Đưa lượt hội thoại vào hàng lưu nối tiếp; phiên chưa lưu được đánh dấu để hiển thị trạng thái.
   function saveTurn(turn) {
     if (!conversation || historyReadOnly) return;
     const active = conversation;
@@ -1055,6 +1063,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     celebrated.clear();
   }
   // Đổi lớp/phiên/xem HS khác xóa toàn bộ. Vẽ lại cùng trang không động vào DOM của tin nhắn và nháp.
+  // Đồng bộ khi bridge trả ngữ cảnh mới: reset theo người dùng/lớp, hoặc đánh stale theo revision.
   function sync() {
     const next = bridge.read();
     if (!next) { if (scope) hide(); return false; }
@@ -1144,6 +1153,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
   function scrollToReply(line) {
     log.scrollTop = Math.max(0,Math.min(line.offsetTop - 10,log.scrollHeight-log.clientHeight));
   }
+  // Kết thúc một job: render phản hồi/citation/actions, câu hỏi tiếp theo và lưu lịch sử.
   function finish(reply,job) {
     const personalize = text => personalizeTeacherText(text,scope.honorific);
     if (reply.ref) refs = [...refs,reply.ref].slice(-4);
@@ -1231,6 +1241,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     controls(); scrollToReply(line);
     scheduleSessionSave();
   }
+  // Hiển thị loading sau 200ms để tránh nhấp nháy với phản hồi rất nhanh.
   function busy(job,state) {
     if (!valid(job)) return;
     stage.set(state,true);
@@ -1242,6 +1253,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     log.append(loading);
     log.scrollTop = log.scrollHeight;
   }
+  // Chuẩn hóa lỗi thành thông báo/offline, thiết lập backoff và bật nút thử lại khi phù hợp.
   function failure(job,error) {
     if (!valid(job)) return;
     takePending();
@@ -1260,6 +1272,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     if (!job.text) { notice(answer); stage.set(offline ? 'offline' : 'apologizing'); controls(); return; }
     finish({answer,status:offline ? 'offline' : 'error',failure:true,retryable:offline || error.retryable !== false},job);
   }
+  // Tạo pending job và timeout: job chỉ hợp lệ nếu cùng object và epoch khi nhận phản hồi.
   function start(job,timeout = 14000) {
     notice();
     job.epoch = epoch;
@@ -1271,6 +1284,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
     stage.set('listening',true);
     scheduleSessionSave();
   }
+  // Xác thực action với LMS rồi điều hướng; không cho điều hướng khi job hoặc quyền không hợp lệ.
   async function go(target,b) {
     if (pending || !canInteract() || b.disabled || !b.isConnected || !validAction(target,{teacher:scope.teacher,admin:scope.admin})) return;
     const job = {requestId:crypto.randomUUID()};
@@ -1293,6 +1307,7 @@ export function mountBuddy(host,bridge,{installPicker,expanded = false} = {}) {
       bridge.go(target.page,{...target.arg});
     } catch (e) { failure(job,e); }
   }
+  // Luồng gửi: kiểm tra/cô lập local reply, tạo pending job, gọi bridge và hoàn tất trong epoch hiện tại.
   async function submit(raw,choice = null,retry = false,resource = null,forceAI = false,priorQuestion = null,priorAnswer = null) {
     const text = raw.normalize('NFC').trim();
     if (pending || !open || historyReadOnly || !text || [...text].length > 1500 || !canInteract()) return;

@@ -1,4 +1,4 @@
-/* Thông báo nhanh dùng chung cho giao diện Supabase. */
+/* Thông báo nhanh dùng chung cho giao diện; mỗi lần gọi làm mới timer để thông báo mới thay thế thông báo cũ. */
 let toastTimer;
 
 function toast(message) {

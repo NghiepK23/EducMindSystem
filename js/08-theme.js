@@ -5,6 +5,7 @@ let SYSTEM_THEME=(function(){
   return 'light';
 })();
 let THEME=SYSTEM_THEME;
+/* Ghi đè giao diện hệ thống, nhưng không ghi đè tùy chọn tài khoản nếu tài khoản đã có theme riêng. */
 function setSystemTheme(theme){
   SYSTEM_THEME=theme==='dark'?'dark':'light';
   const preferences=window.EducMindUserPreferences;

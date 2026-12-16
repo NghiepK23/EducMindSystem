@@ -24,6 +24,7 @@ let firstLoginSetupBuddyTransitionTimer = 0;
 let firstLoginSetupWelcome = false;
 let firstLoginSetupWelcomeTimer = 0;
 
+/* Đọc/xóa dữ liệu cài đặt cũ trên thiết bị khi localStorage có thể bị chặn hoặc không tồn tại. */
 function accountPreferenceLegacyRead(key) {
   try { return localStorage.getItem(key); }
   catch (error) {
@@ -49,6 +50,7 @@ function accountPreferenceLegacyRemove(key) {
   catch (error) { console.warn('Không thể xóa cài đặt cũ trên thiết bị:', error); }
 }
 
+/* Chuyển các khóa localStorage lịch sử sang preference server theo từng tài khoản. */
 function accountPreferenceLegacyMigration(userId, preferences) {
   const email = String(sess?.email || 'guest').toLowerCase();
   const setupKey = FIRST_LOGIN_SETUP_PREFIX + String(sess?.userId || sess?.email || 'guest').toLowerCase();
@@ -95,6 +97,7 @@ function accountPreferenceLegacyMigration(userId, preferences) {
   return {patch,cleanup,scheduleKey,legacySchedule,userId};
 }
 
+/* Tải preference theo tài khoản và chạy migration chỉ một lần; ghi chặn thay đổi tài khoản trong lúc async. */
 async function loadAccountPreferences(userId = sess?.userId) {
   const id = String(userId || '');
   if (!id || id !== String(sess?.userId || '')) throw new Error('Không xác định được tài khoản để tải cài đặt.');
@@ -153,6 +156,7 @@ function hasAccountPreference(key) {
     && Object.hasOwn(accountPreferencesData, key);
 }
 
+/* Chuỗi hóa các lần ghi preference để nhiều tác vụ đồng thời không làm mất bản ghi mới nhất. */
 async function setAccountPreferences(patch) {
   const id = String(sess?.userId || '');
   if (!id || !accountPreferencesReady || accountPreferencesUserId !== id) {
@@ -206,6 +210,7 @@ async function resetAccountThemePreference() {
   return operation;
 }
 
+/* API công khai của module preference: load/get/has/set/refresh/reset. */
 window.EducMindUserPreferences = {
   load:loadAccountPreferences,
   get:getAccountPreference,
@@ -234,6 +239,7 @@ function firstLoginSetupKey() {
   return FIRST_LOGIN_SETUP_PREFIX + String(sess?.userId || sess?.email || 'guest').toLowerCase();
 }
 
+/* Khởi tạo state thiết lập lần đầu theo tài khoản; đổi tài khoản sẽ reset toàn bộ bước. */
 function prepareFirstLoginSetup() {
   const account = firstLoginSetupKey();
   if (firstLoginSetupAccount === account) return;
@@ -263,6 +269,7 @@ function markFirstLoginSetupPending() {
   firstLoginSetupError = '';
 }
 
+/* Thiết lập vẫn bắt buộc nếu tài khoản mới được đánh dấu pending hoặc preference server còn false. */
 function firstLoginSetupRequired() {
   const account = firstLoginSetupKey();
   if (firstLoginSetupPendingAccount === account) return true;
@@ -324,6 +331,7 @@ function uploadFirstLoginBackground(file) {
   });
 }
 
+/* Đi qua các bước 1–3; bước 4 thuộc luồng Buddy và được xử lý riêng. */
 function continueFirstLoginSetup() {
   if (firstLoginSetupUploadingBackground) return;
   if (firstLoginSetupStep === 1 && !firstLoginSetupAvatar) return;
@@ -390,6 +398,7 @@ function continueFirstLoginBuddyHint() {
   render();
 }
 
+/* Lưu trọn bộ preference cuối cùng, bật/tắt Buddy, rồi hiện màn hình chào mừng ngắn. */
 async function finishFirstLoginSetup() {
   if (!firstLoginSetupAvatar || !firstLoginSetupBackground || (firstLoginSetupBackground === 'custom' && !firstLoginSetupBackgroundData)
     || !['light', 'dark', 'system'].includes(firstLoginSetupTheme) || firstLoginSetupSaving
@@ -440,6 +449,7 @@ async function finishFirstLoginSetup() {
   }
 }
 
+/* Dựng wizard 4 bước: avatar, hình nền, theme, và Buddy; progress/step không phụ thuộc DOM. */
 function firstLoginSetupHtml() {
   if (firstLoginSetupWelcome) {
     document.title = 'Chào mừng đến với EducMind';
@@ -569,6 +579,7 @@ function firstLoginBuddyVisualHtml(mood) {
   </div>`;
 }
 
+/* Trả ảnh đại diện hiện tại, fallback để người gọi tự xử lý nếu preference chưa tải. */
 function avatarPhotoData() {
   return window.EducMindUserPreferences?.get('avatar', '') || '';
 }

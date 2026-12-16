@@ -1,5 +1,6 @@
 import {el,icon,tool} from './view.mjs';
 
+// Ánh xạ trạng thái hội thoại sang tư thế, biểu cảm và mô tả hiển thị của Buddy.
 export const poses = {
   welcome: {label:'Chào hỏi', phrase:'Mình là Buddy!', status:'Sẵn sàng'},
   thinking: {label:'Suy nghĩ', phrase:'Để mình xem nhé…', status:'Đang suy nghĩ'},
@@ -34,6 +35,7 @@ const states = {
 export const artFor = state => states[state].art || state;
 export const artURL = state => new URL(`../../assets/buddy/art/${artFor(state)}.webp`, import.meta.url).href;
 
+// Chọn biểu cảm ưu tiên trạng thái phản hồi, rồi mã nghiệp vụ, cuối cùng là ý định.
 export function moodFor(reply,scope,celebrated) {
   if (reply.status && reply.status !== 'ok') {
     return {empty:'empty',clarify:'confused',refused:'guard',offline:'offline',partial:'apologizing'}[reply.status] || 'apologizing';
@@ -52,6 +54,7 @@ export function moodFor(reply,scope,celebrated) {
 }
 
 // Chỉ đổi hình. Không gọi mạng, điều hướng, ghi nhận hoạt động LMS hay gửi câu đang gõ.
+// Tạo sân khấu biểu cảm, quản lý idle/sleep/reduced-motion và xử lý confetti khi ăn mừng.
 export function createStage($,signal,installPicker) {
   const root = $('.experience'), panel = $('#buddy'), stage = $('.performer');
   const question = $('#question'), confetti = $('.confetti'), motion = $('#motion');
