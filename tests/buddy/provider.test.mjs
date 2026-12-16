@@ -81,3 +81,59 @@ test('Google 4 resource answers use low thinking to stay within the response bud
 
   assert.deepEqual(generationConfig.thinkingConfig,{thinkingLevel:'low'});
 });
+
+test('Google provider sends teacher-sized plans under the 16 KB prompt budget', async () => {
+  let requests = 0;
+  const provider = createGoogleProvider('gemini-4-hydrogen','test-key',async () => {
+    requests++;
+    return Response.json({candidates:[{content:{parts:[{text:'{"intent":"query","entity":"lesson","operation":"list","filter":"all"}'}]}}]});
+  });
+  const catalog = Array.from({length:30},(_,index) => ({
+    entity:`entity_${index}_${'x'.repeat(220)}`,
+    operations:['list'],
+    filters:['all'],
+  }));
+  const payload = {
+    task:'plan',language:'vi',text:'danh sách nội dung',catalog,
+  };
+  assert.ok(new TextEncoder().encode(JSON.stringify(payload)).length > 6000);
+  const result = await provider.generateStructured(payload,new AbortController().signal);
+
+  assert.equal(requests,1);
+  assert.ok(result);
+});
+
+test('Google Gemini 3/4 tasks use suitable output limits and low thinking', async () => {
+  const configs = [];
+  const provider = createGoogleProvider('gemini-4-hydrogen','test-key',async (_url,options) => {
+    configs.push(JSON.parse(options.body).generationConfig);
+    return Response.json({candidates:[{content:{parts:[{text:'{"explanation":"Một câu."}'}]}}]});
+  });
+
+  for (const [task,payload] of [
+    ['classify',{candidates:['work']}],
+    ['plan',{text:'danh sách bài học',catalog:[]}],
+    ['explain',{concept:'phân số'}],
+    ['resource_answer',{question:'Tóm tắt',evidence:[]}],
+  ]) {
+    await provider.generateStructured({task,...payload},new AbortController().signal);
+  }
+
+  assert.deepEqual(configs.map(config => config.maxOutputTokens),[512,512,1024,2048]);
+  assert.ok(configs.every(config => config.thinkingConfig?.thinkingLevel === 'low'));
+});
+
+test('Google resource answer usage is recorded as other', async () => {
+  const events = [];
+  const provider = createGoogleProvider('gemini-4-hydrogen','test-key',async () =>
+    Response.json({
+      candidates:[{content:{parts:[{text:'{"claims":[{"text":"Tóm tắt.","locators":["Slide 1"]}]}'}]}}],
+      usageMetadata:{promptTokenCount:11,candidatesTokenCount:4,totalTokenCount:15},
+    }),event => events.push(event));
+
+  await provider.generateStructured({
+    task:'resource_answer',question:'Tóm tắt',evidence:[{locator:'Slide 1',content:'Nội dung'}],
+  },new AbortController().signal);
+
+  assert.equal(events[0].task,'other');
+});

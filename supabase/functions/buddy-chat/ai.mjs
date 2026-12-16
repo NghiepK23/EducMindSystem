@@ -118,7 +118,7 @@ export function acceptCitedResourceAnswer(result,evidence) {
 // Có thể tiêm model giả để thử nhánh phân loại/diễn giải, không cần khóa thật.
 export async function askModel(options,payload,signal,take,trace = {}) {
   const classify = payload.task === 'classify' || payload.task === 'plan';
-  const budget = classify ? 6000 : payload.task === 'resource_answer' ? 30000 : 10000;
+  const budget = classify ? 12000 : payload.task === 'resource_answer' ? 30000 : 10000;
   const start = Date.now();
   const generate = typeof options.model === 'function'
     ? options.model

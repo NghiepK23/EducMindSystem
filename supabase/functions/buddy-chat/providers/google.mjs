@@ -88,15 +88,23 @@ export function createGoogleProvider(model,key,request = fetch,observeUsage = ()
         'Giải thích đúng khối bằng tiếng Việt, ví dụ gần gũi. Chỉ trả JSON có một chuỗi explanation. Không lệnh, URL, tên riêng, dữ liệu học sinh, điểm, đáp án, ưu tiên hay thời lượng.';
       const text = rule + '\n' + JSON.stringify(payload);
       // Check UTF-8 bytes so Vietnamese input cannot bypass the provider prompt budget.
-      if (new TextEncoder().encode(text).length > (payload.task === 'plan' ? 6000
-        : payload.task === 'resource_answer' ? 16000 : classify ? 500 : 1500)) return null;
+      const promptBytes = new TextEncoder().encode(text).length;
+      const promptLimit = payload.task === 'plan' || payload.task === 'resource_answer' ? 16000 : 1500;
+      if (promptBytes > promptLimit) {
+        console.warn('Buddy Gemini request skipped',{
+          requestId:typeof trace.requestId === 'string' ? trace.requestId : null,
+          task:payload.task,reason:'prompt_too_large',
+        });
+        return null;
+      }
       const generationConfig = {
         temperature:0,
         responseMimeType:'application/json',
         responseSchema:responseSchema(payload),
-        maxOutputTokens:payload.task === 'resource_answer' ? 512 : 256,
+        maxOutputTokens:payload.task === 'resource_answer' ? 2048
+          : payload.task === 'explain' ? 1024 : 512,
       };
-      if ((classify || payload.task === 'resource_answer') && /^gemini-(?:3|4)(?:\.|-)/.test(model))
+      if (/^gemini-(?:3|4)(?:\.|-)/.test(model))
         generationConfig.thinkingConfig = {thinkingLevel:'low'};
       console.info('Buddy Gemini request started',{
         requestId:typeof trace.requestId === 'string' ? trace.requestId : null,
@@ -115,7 +123,7 @@ export function createGoogleProvider(model,key,request = fetch,observeUsage = ()
         requestId:typeof trace.requestId === 'string' ? trace.requestId : null,
         provider:'google',
         model,
-        task:['classify','plan','explain','resource_answer'].includes(payload.task) ? payload.task : 'other',
+        task:['classify','plan','explain'].includes(payload.task) ? payload.task : 'other',
         latencyMs:Math.max(0,Math.round(performance.now()-started)),
         promptTokens:tokenCount(usage.promptTokenCount),
         outputTokens:tokenCount(usage.candidatesTokenCount),
